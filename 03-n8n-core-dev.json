@@ -1,0 +1,264 @@
+{
+  "name": "⚡ 03 - n8n Core Dev 核心開發部",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/n8n-dev",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 接收 Spec (來自 Product Design)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 從 Spec 提取技術需求 → 規劃 n8n workflow 架構\nconst spec = $input.first().json;\nif (spec.status === 'no_candidates' || spec.error) {\n  return [{ json: { status: 'skipped', reason: spec.error || 'no spec' } }];\n}\n\nconst arch = spec.n8n_workflow_architecture || {};\nconst frontend = spec.frontend_requirements || {};\nconst monetization = spec.monetization || {};\n\n// 生成技術規格\nconst techSpec = {\n  spec_id: spec.spec_id,\n  product_name: spec.product_name,\n  // 節點規劃\n  nodes: [\n    { type: 'webhook', name: 'API Entry', purpose: 'Receive user request' },\n    { type: 'code', name: 'Auth + Validation', purpose: 'API key check, input validation' },\n    { type: 'httpRequest', name: 'AI Processing', purpose: arch.ai_integration || 'OpenAI API' },\n    { type: 'code', name: 'Data Transform', purpose: 'Format AI output for frontend' },\n    { type: 'respondToWebhook', name: 'Response', purpose: 'Return JSON to frontend' }\n  ],\n  // 需要設定的 API\n  external_apis: ['OpenAI API'],\n  // 資料庫需求\n  database: monetization.model !== 'free' ? 'PostgreSQL (users, quotas, billing)' : 'None (stateless)',\n  // 環境變數\n  env_vars: ['OPENAI_API_KEY', 'API_KEYS'],\n  // 預估開發時間\n  estimated_hours: 4,\n  // 部署資訊\n  webhook_path: '/webhook/' + (spec.product_name || 'product').toLowerCase().replace(/\\s+/g, '-'),\n  status: 'building'\n};\n\nreturn [{ json: techSpec }];"
+      },
+      "id": "code-techspec",
+      "name": "🔧 生成技術規格",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\n    \"role\": \"system\",\n    \"content\": \"You are an n8n workflow expert. Generate complete n8n Code node JavaScript for a given product spec. Return ONLY valid JSON with the code.\"\n  }, {\n    \"role\": \"user\",\n    \"content\": \"Generate n8n Code node JavaScript for: {{ $json.product_name }}. Architecture: {{ JSON.stringify($json.nodes) }}. The code should handle auth, AI processing, data transformation, and response formatting. Return as JSON: { \\\"nodes_code\\\": { \\\"auth_code\\\": \\\"...\\\", \\\"ai_code\\\": \\\"...\\\", \\\"transform_code\\\": \\\"...\\\" } }\"\n  }],\n  \"temperature\": 0.3\n}"
+      },
+      "id": "http-ai-codegen",
+      "name": "🤖 AI 生成 n8n Code",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 萃取 AI 生成的 code → 組裝成可部署的 workflow JSON\nconst aiResult = $input.first().json;\nconst rawContent = aiResult.choices?.[0]?.message?.content || '{}';\nconst techSpec = $input.all()[1]?.json || {};\n\nlet generatedCode;\ntry {\n  generatedCode = JSON.parse(rawContent);\n} catch(e) {\n  const cleaned = rawContent.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  try { generatedCode = JSON.parse(cleaned); } catch(e2) {\n    generatedCode = { error: 'parse_failed', raw: rawContent.substring(0, 300) };\n  }\n}\n\n// 組合開發報告\nconst devReport = {\n  spec_id: techSpec.spec_id,\n  product_name: techSpec.product_name,\n  webhook_path: techSpec.webhook_path,\n  nodes_code: generatedCode.nodes_code || {},\n  status: 'code_generated',\n  next_step: 'Deploy to n8n + Build frontend',\n  completed_at: new Date().toISOString()\n};\n\nreturn [{ json: devReport }];"
+      },
+      "id": "code-assemble",
+      "name": "📦 組裝部署包",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "開發管線",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.spec_id }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.product_name }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.webhook_path }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.completed_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 開發管線追蹤",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst msg = `⚡ *後端開發完成*\\n━━━━━━━━━━━━━━━━━\\n📌 *${r.product_name}*\\n🔗 Webhook: \\`${r.webhook_path}\\`\\n📦 狀態: ${r.status}\\n⏱️ 完成時間: ${r.completed_at}\\n\\n➡️ 下一步: 交付前端團隊`;\nreturn [{ json: { telegram_msg: msg, dev_report: r } }];"
+      },
+      "id": "code-notify",
+      "name": "📝 通知前端團隊",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-send",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, spec_id:$json.spec_id, webhook_path:$json.webhook_path, status:'code_generated' } }}"
+      },
+      "id": "respond-webhook",
+      "name": "📤 Respond (交付前端)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# ⚡ n8n Core Dev 核心開發部\\n\\n- 接收 Product Design 的 Spec\\n- AI 生成 n8n Code 節點 JS\\n- 組裝成可部署的 workflow\\n- 追蹤管線進度\\n- 自動通知前端團隊",
+        "height": 200,
+        "width": 300
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收 Spec (來自 Product Design)": {
+      "main": [
+        [
+          {
+            "node": "🔧 生成技術規格",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🤖 AI 生成 n8n Code",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔧 生成技術規格": {
+      "main": [
+        [
+          {
+            "node": "📦 組裝部署包",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🤖 AI 生成 n8n Code": {
+      "main": [
+        [
+          {
+            "node": "📦 組裝部署包",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 組裝部署包": {
+      "main": [
+        [
+          {
+            "node": "📊 開發管線追蹤",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 通知前端團隊",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 開發管線追蹤": {
+      "main": [
+        [
+          {
+            "node": "📤 Respond (交付前端)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 通知前端團隊": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "core-dev"
+    }
+  ],
+  "staticData": null
+}

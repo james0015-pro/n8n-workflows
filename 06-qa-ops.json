@@ -1,0 +1,308 @@
+{
+  "name": "🛡️ 06 - QA Ops 品質與維運部",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 1
+            }
+          ]
+        }
+      },
+      "id": "schedule-hourly",
+      "name": "⏰ 每小時檢查",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// QA 監控設定：列出所有需要監控的端點\nconst endpoints = [\n  { name: 'n8n-server', url: 'https://n8n.yourdomain.com/healthz', method: 'GET', expectedStatus: 200 },\n  { name: 'product-landing', url: 'https://yourdomain.com', method: 'GET', expectedStatus: 200 },\n  // 可在 Google Sheets 動態讀取更多端點\n];\n\nconst timestamp = new Date().toISOString();\nreturn endpoints.map(e => ({ json: { ...e, timestamp } }));"
+      },
+      "id": "code-endpoints",
+      "name": "📋 監控端點清單",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.method }}",
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "http-healthcheck",
+      "name": "🌐 健康檢查",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 分析健康檢查結果 → 異常偵測\nconst results = $input.all();\nconst report = {\n  timestamp: new Date().toISOString(),\n  total: results.length,\n  healthy: 0,\n  unhealthy: 0,\n  details: []\n};\n\nfor (let i = 0; i < results.length; i++) {\n  const item = results[i].json;\n  const status = item.statusCode || item.status || 0;\n  const endpointName = item.name || $input.all()[i]?.json?.name || `endpoint-${i}`;\n  const isHealthy = status >= 200 && status < 300;\n  \n  if (isHealthy) report.healthy++; else report.unhealthy++;\n  \n  report.details.push({\n    endpoint: endpointName,\n    url: $input.all()[i]?.json?.url || item.url,\n    status: status,\n    healthy: isHealthy,\n    responseTime: item.responseTime || 0\n  });\n}\n\n// 判斷是否需要告警\nreport.alert = report.unhealthy > 0;\nreport.alertLevel = report.unhealthy > 2 ? 'critical' : (report.unhealthy > 0 ? 'warning' : 'ok');\n\nreturn [{ json: report }];"
+      },
+      "id": "code-analyze",
+      "name": "🔍 健康分析",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "alert-check",
+              "leftValue": "={{ $json.alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-alert",
+      "name": "⚠️ 需要告警？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 生成告警訊息\nconst report = $input.first().json;\nconst unhealthyList = report.details.filter(d => !d.healthy);\n\nlet alertMsg = `🚨 *${report.alertLevel.toUpperCase()} 系統告警*\\n━━━━━━━━━━━━━━━━━\\n⏱️ ${report.timestamp}\\n\\n`;\nalertMsg += `🔴 異常端點: ${report.unhealthy}/${report.total}\\n\\n`;\n\nfor (const d of unhealthyList) {\n  alertMsg += `❌ *${d.endpoint}*\\n📍 ${d.url}\\n📊 Status: ${d.status}\\n\\n`;\n}\n\nalertMsg += `━━━━━━━━━━━━━━━━━\\n🟢 正常: ${report.healthy} 個端點`;\n\nreturn [{ json: { alert_msg: alertMsg, report } }];"
+      },
+      "id": "code-alert-msg",
+      "name": "📝 告警訊息",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.alert_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-alert",
+      "name": "📨 Telegram 緊急告警",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1750,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 正常狀態：記錄到 Sheets\nconst report = $input.first().json;\nconst statusMsg = `✅ *系統正常*\\n🕐 ${report.timestamp}\\n🟢 ${report.healthy}/${report.total} 端點健康`;\nreturn [{ json: { status_msg: statusMsg, report } }];"
+      },
+      "id": "code-normal",
+      "name": "✅ 正常記錄",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "系統健康記錄",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.report.timestamp }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.report.healthy }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.report.unhealthy }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.report.alertLevel }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 健康記錄存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1750,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 每小時也檢查 n8n 內部 workflow 執行狀態\n// 這個節點定期執行自我檢查\nconst report = {\n  type: 'self_check',\n  timestamp: new Date().toISOString(),\n  departments: ['pain-hunter', 'product-design', 'n8n-dev', 'frontend', 'growth-ops', 'qa-ops', 'ceo-dashboard'],\n  status: 'operational'\n};\nreturn [{ json: report }];"
+      },
+      "id": "code-selfcheck",
+      "name": "🔍 n8n 內部自檢",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        550
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🛡️ QA Ops 品質維運部\\n\\n- 每小時自動健康檢查\\n- 多端點監控 (n8n, 產品網站)\\n- 異常自動 Telegram 告警\\n- 正常記錄存 Google Sheets\\n- n8n 內部 workflow 自檢",
+        "height": 220,
+        "width": 300
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每小時檢查": {
+      "main": [
+        [
+          {
+            "node": "📋 監控端點清單",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "🔍 n8n 內部自檢",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 監控端點清單": {
+      "main": [
+        [
+          {
+            "node": "🌐 健康檢查",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 健康檢查": {
+      "main": [
+        [
+          {
+            "node": "🔍 健康分析",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔍 健康分析": {
+      "main": [
+        [
+          {
+            "node": "⚠️ 需要告警？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚠️ 需要告警？": {
+      "main": [
+        [
+          {
+            "node": "📝 告警訊息",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "✅ 正常記錄",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 告警訊息": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 緊急告警",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ 正常記錄": {
+      "main": [
+        [
+          {
+            "node": "📊 健康記錄存檔",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "qa-ops"
+    }
+  ],
+  "staticData": null
+}

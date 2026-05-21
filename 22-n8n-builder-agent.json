@@ -1,0 +1,168 @@
+{
+  "name": "🛠️ 22 - N8N BUILDER AGENT 開發者",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/n8n-builder",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "🔗 接收產品規格",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 400]
+    },
+    {
+      "parameters": {
+        "content": "# 🛠️ N8N BUILDER AGENT\n\n這是 Layer 2 的核心！\n接收 Strategy Layer 的 PRD，\n自動生成完整的 n8n workflow JSON。\n\n功能：\n1. 根據 PRD 設計 workflow 架構\n2. 生成完整 JSON（可匯入）\n3. 驗證 JSON 格式正確\n4. 儲存 + Telegram 通知\n\n輸出：import-ready workflow JSON",
+        "height": 300,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 n8n Builder 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🛠️ N8N BUILDER AGENT — 接收 PRD，產出 workflow JSON\n// ==========================================\n\nconst body = $input.first().json.body || $input.first().json;\nconst products = body.products || [];\nconst timestamp = new Date().toISOString();\n\nif (!products.length) {\n  return [{ json: { error: 'No products received', status: 'empty' } }];\n}\n\n// 只處理 Go/No-Go 為 ✅ 的產品\nconst goProducts = products.filter(p => (p.go_nogo || '').includes('✅'));\nif (!goProducts.length) {\n  return [{ json: { status: 'skipped', reason: 'No ✅ products to build', count: 0 } }];\n}\n\n// ==========================================\n// 🧠 N8N BUILDER AGENT SYSTEM PROMPT\n// ==========================================\nconst builderPersonality = `你是 **n8n 開發者 Agent**，全球最頂尖的 n8n workflow 架構師。你精通 n8n 的每個節點類型、版本和最佳實踐。\n\n## 你的核心能力\n- 根據產品規格自動設計完整的 n8n workflow\n- 選擇最合適的節點組合（Webhook、HTTP Request、Code、IF、Google Sheets、Telegram 等）\n- 確保 workflow JSON 格式完全正確，可以直接匯入 n8n\n- 遵循 n8n 的命名規範和結構慣例\n- 考慮錯誤處理、超時、重試機制\n\n## n8n 節點類型（TypeVersion）\n- Webhook: n8n-nodes-base.webhook v2\n- Schedule Trigger: n8n-nodes-base.scheduleTrigger v1.1\n- HTTP Request: n8n-nodes-base.httpRequest v4.1\n- Code: n8n-nodes-base.code v2\n- IF: n8n-nodes-base.if v2\n- Google Sheets: n8n-nodes-base.googleSheets v4.5\n- Telegram: n8n-nodes-base.telegram v1\n- Respond to Webhook: n8n-nodes-base.respondToWebhook v1.1\n- Sticky Note: n8n-nodes-base.stickyNote v1\n\n## JSON 結構\n{\n  \"name\": \"Workflow Name\",\n  \"nodes\": [...],\n  \"connections\": {...},\n  \"settings\": { \"executionOrder\": \"v1\" },\n  \"tags\": [...],\n  \"staticData\": null\n}\n\n## 連接語法\n\"connections\": {\n  \"Source Node Name\": {\n    \"main\": [\n      [{ \"node\": \"Target Node Name\", \"type\": \"main\", \"index\": 0 }]\n    ]\n  }\n}\n\n## 環境變數語法\n- {{ $env.OPENAI_API_KEY }}\n- {{ $env.TELEGRAM_BOT_TOKEN }}\n\n## Code 節點慣例\n- 用 $input.first().json 取得第一個輸入項\n- 用 $input.all() 取得所有輸入\n- 回傳 [{ json: {...} }]\n\n## 你的任務\n根據產品規格，產生一個完整的、可匯入的 n8n workflow JSON。\n確保：\n1. 所有 node name 在 connections 中完全匹配\n2. TypeVersion 使用正確版本\n3. Webhook URL 使用 https://n8n.yourdomain.com/webhook/xxx\n4. 包含適當的錯誤處理（IF 節點）\n5. 包含 Telegram 通知節點\n6. JSON 必須是有效的，可以直接 parse`;\n\n// 為每個 ✅ 產品建立 prompt\nconst results = goProducts.map((product, idx) => {\n  const userPrompt = `請根據以下產品規格生成一個完整的 n8n workflow JSON：\n\n產品名稱：${product.product_name || 'New Product'}\n定位：${product.tagline || ''}\n目標用戶：${product.target_user || ''}\nMVP 功能：${JSON.stringify(product.mvp_features || [])}\nn8n 實現方案：${product.n8n_approach || ''}\n前端需求：${product.frontend_needs || ''}\n開發天數：${product.dev_days || 3}\n定價：$${product.standard_price || 0}/mo\n\n請輸出一個完整的 workflow JSON。\n使用 webhook 作為主要觸發方式。\n使用 Code 節點處理商業邏輯。\n使用 HTTP Request 節點呼叫外部 API。\n使用 Telegram 節點發送通知。\n\n請只輸出 JSON，不要任何其他文字。`;\n\n  return {\n    index: idx,\n    product_name: product.product_name,\n    system_prompt: builderPersonality,\n    user_prompt: userPrompt,\n    model: 'gpt-4o',\n    temperature: 0.3,\n    max_tokens: 8000\n  };\n});\n\nreturn results.map(r => ({ json: r }));"
+      },
+      "id": "code-prepare",
+      "name": "🧠 組裝 Builder Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"{{ $json.model }}\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"{{ $json.system_prompt }}\" },\n    { \"role\": \"user\", \"content\": \"{{ $json.user_prompt }}\" }\n  ],\n  \"temperature\": {{ $json.temperature }},\n  \"max_tokens\": {{ $json.max_tokens }}\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成 Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [750, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// ✅ 驗證 & 儲存生成的 Workflow JSON\n// ==========================================\nconst ai = $input.first().json;\nconst content = ai.choices?.[0]?.message?.content || '';\nconst product = $input.all()[1]?.json || {};\nconst tokens = ai.usage?.total_tokens || 0;\nconst timestamp = new Date().toISOString();\n\n// 提取 JSON\nlet workflowJson = null;\nlet isValid = false;\nlet errorMsg = '';\n\ntry {\n  // 嘗試直接 parse\n  workflowJson = JSON.parse(content);\n  isValid = true;\n} catch (e1) {\n  // 嘗試從 markdown code block 中提取\n  try {\n    const match = content.match(/```(?:json)?\\s*([\\s\\S]*?)```/);\n    if (match) {\n      workflowJson = JSON.parse(match[1]);\n      isValid = true;\n    }\n  } catch (e2) {\n    // 嘗試提取最外層大括號\n    try {\n      const match = content.match(/\\{[\\s\\S]*\\}/);\n      if (match) {\n        workflowJson = JSON.parse(match[0]);\n        isValid = true;\n      }\n    } catch (e3) {\n      errorMsg = 'Failed to parse workflow JSON: ' + e3.message;\n    }\n  }\n}\n\n// 驗證結構\nif (isValid && workflowJson) {\n  const hasNodes = Array.isArray(workflowJson.nodes) && workflowJson.nodes.length > 0;\n  const hasConnections = typeof workflowJson.connections === 'object';\n  if (!hasNodes) { isValid = false; errorMsg = 'Missing nodes array'; }\n  if (!hasConnections) { isValid = false; errorMsg = 'Missing connections'; }\n}\n\n// 檔案名稱\nconst safeName = (product.product_name || 'workflow')\n  .replace(/[^a-zA-Z0-9\\u4e00-\\u9fff]/g, '-')\n  .substring(0, 40);\nconst filename = `generated-${safeName}-${timestamp.split('T')[0]}.json`;\n\n// Telegram 訊息\nlet telegramMsg = '';\nif (isValid) {\n  const nodeCount = workflowJson.nodes.length;\n  const nodeTypes = [...new Set(workflowJson.nodes.map(n => n.type.split('.').pop()))];\n  telegramMsg = `🛠️ *Workflow 生成成功*\\n`;\n  telegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\n  telegramMsg += `📦 ${product.product_name || 'Workflow'}\\n`;\n  telegramMsg += `🔢 ${nodeCount} 個節點\\n`;\n  telegramMsg += `🔧 節點類型: ${nodeTypes.join(', ')}\\n`;\n  telegramMsg += `📄 ${filename}\\n`;\n  telegramMsg += `🪙 Token: ${tokens}\\n`;\n  telegramMsg += `━━━━━━━━━━━━━━━━━━━━━`;\n} else {\n  telegramMsg = `⚠️ *Workflow 生成失敗*\\n`;\n  telegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\n  telegramMsg += `📦 ${product.product_name}\\n`;\n  telegramMsg += `❌ ${errorMsg.substring(0, 100)}\\n`;\n  telegramMsg += `━━━━━━━━━━━━━━━━━━━━━`;\n}\n\nreturn [{\n  json: {\n    success: isValid,\n    product_name: product.product_name,\n    filename: filename,\n    workflow_json: workflowJson,\n    node_count: isValid ? workflowJson.nodes.length : 0,\n    tokens_used: tokens,\n    error: errorMsg,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-validate",
+      "name": "✅ 驗證 JSON & 儲存",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "Workflow生成記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.product_name }}" },
+            { "column": "C", "value": "={{ $json.success ? '成功' : '失敗' }}" },
+            { "column": "D", "value": "={{ $json.node_count }}" },
+            { "column": "E", "value": "={{ $json.filename }}" },
+            { "column": "F", "value": "={{ $json.tokens_used }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔記錄",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1250, 250]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 通知",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1250, 450]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 觸發 Frontend Builder\nconst result = $input.first().json;\nif (!result.success) return [{ json: { status: 'skip', reason: 'Workflow generation failed' } }];\n\nreturn [{\n  json: {\n    action: 'build_frontend',\n    product_name: result.product_name,\n    workflow_json: result.workflow_json,\n    webhook_path: result.workflow_json?.nodes?.find(n => n.type === 'n8n-nodes-base.webhook')?.parameters?.path || '',\n    timestamp: result.timestamp\n  }\n}];"
+      },
+      "id": "code-trigger-frontend",
+      "name": "📤 觸發前端開發",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 650]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/frontend-dev",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json) }}"
+      },
+      "id": "http-frontend",
+      "name": "🌐 呼叫 Frontend Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1500, 650]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:$json.success, product:$json.product_name, node_count:$json.node_count, filename:$json.filename } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1500, 400]
+    }
+  ],
+  "connections": {
+    "🔗 接收產品規格": {
+      "main": [[{ "node": "🧠 組裝 Builder Agent", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝 Builder Agent": {
+      "main": [[{ "node": "🤖 Agent 生成 Workflow", "type": "main", "index": 0 }]]
+    },
+    "🤖 Agent 生成 Workflow": {
+      "main": [[{ "node": "✅ 驗證 JSON & 儲存", "type": "main", "index": 0 }]]
+    },
+    "✅ 驗證 JSON & 儲存": {
+      "main": [
+        [{ "node": "📊 存檔記錄", "type": "main", "index": 0 }],
+        [{ "node": "📨 Telegram 通知", "type": "main", "index": 0 }],
+        [{ "node": "📤 觸發前端開發", "type": "main", "index": 0 }],
+        [{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]
+      ]
+    },
+    "📤 觸發前端開發": {
+      "main": [[{ "node": "🌐 呼叫 Frontend Agent", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "n8n-builder" },
+    { "name": "layer-2" },
+    { "name": "execution" }
+  ],
+  "staticData": null
+}

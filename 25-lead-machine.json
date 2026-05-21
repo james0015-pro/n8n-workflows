@@ -1,0 +1,157 @@
+{
+  "name": "🎯 25 - LEAD MACHINE AGENT 獲客機器",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "hours", "hours": 12 }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每 12 小時掃描",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "content": "# 🎯 LEAD MACHINE AGENT\n\nNick Saraev 的獲客系統！\n自動化 Lead Gen + Scoring。\n\n流程：\n1. 掃描目標平台找潛在客戶\n2. 評分排序（Hot/Warm/Cold）\n3. 存入 Google Sheets\n4. 觸發 LinkedIn 開發 Agent\n5. Telegram 每日報告\n\n目標平台：\n- LinkedIn 搜尋\n- Reddit 相關討論\n- Twitter/X 關鍵字\n- 產業目錄",
+        "height": 380,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 Lead Machine 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🎯 LEAD MACHINE AGENT — 組裝獲客 Agent 人格\n// ==========================================\nconst timestamp = new Date().toISOString();\n\nconst agentPersonality = `你是 **獲客開發 Agent**，一位 B2B SaaS 的頂尖 Sales Development Representative (SDR)。你擅長在網路上找到最有可能購買自動化產品的潛在客戶。\n\n## 你的目標客戶畫像\n- 中小企業主 / 創辦人\n- 營運經理 / Operations Manager\n- 行銷人員（需要自動化內容流程）\n- 自由工作者 / Solopreneur\n- 代理商 / Agency Owner\n- 電商賣家\n\n## 你的尋找策略\n1. **LinkedIn**：搜尋「looking for automation」「need workflow」「tired of manual」的貼文\n2. **Reddit**：r/SaaS、r/smallbusiness、r/Entrepreneur、r/automation\n3. **X/Twitter**：搜尋「automation」「n8n」「make.com」「zapier alternative」\n4. **Indie Hackers / Product Hunt**：尋找需要自動化的 maker\n\n## 你的評分系統\n每個潛在客戶必須評分（0-100）：\n- **需求信號** (40 分)：是否有明確表達痛點？\n- **預算能力** (25 分)：公司規模、職位、產業\n- **急迫性** (20 分)：時間緊迫性？正在尋找解決方案？\n- **決策權** (15 分)：是決策者還是影響者？\n\n評分等級：\n- 🔥 Hot (80-100)：立即聯繫\n- 🟡 Warm (50-79)：列入追蹤\n- 🔵 Cold (0-49)：觀察\n\n## 輸出格式\n嚴格的 JSON 陣列，每個 lead：\n{\n  \"company\": \"公司名稱\",\n  \"contact_name\": \"聯絡人\",\n  \"title\": \"職位\",\n  \"source\": \"LinkedIn/Reddit/Twitter\",\n  \"source_url\": \"原文連結\",\n  \"pain_signal\": \"他們說了什麼\",\n  \"score\": 85,\n  \"grade\": \"Hot\",\n  \"industry\": \"產業\",\n  \"recommended_approach\": \"建議的聯繫方式\"\n}`;\n\nconst userPrompt = `請現在掃描以下平台，找出正在尋找自動化解決方案的潛在客戶：\n\n搜尋關鍵字：\n- \"looking for automation tool\"\n- \"need to automate my workflow\"  \n- \"tired of manual data entry\"\n- \"n8n alternative\" \"make.com alternative\"\n- \"how to automate\"\n- \"workflow automation for small business\"\n- \"looking for zapier expert\"\n\n重點尋找：\n- 最近 48 小時內的貼文\n- 明確表達付費意願的\n- 中小企業 / Agency / 自由工作者\n- 與 n8n 可以解決的痛點相關\n\n請輸出最多 20 個 leads，按評分排序。`;\n\nreturn [{\n  json: {\n    agent_name: 'Lead Machine',\n    agent_type: 'growth',\n    layer: 3,\n    system_prompt: agentPersonality,\n    user_prompt: userPrompt,\n    model: 'gpt-4o-mini',\n    temperature: 0.7,\n    max_tokens: 4000,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝獲客 Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"{{ $json.model }}\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"{{ $json.system_prompt }}\" },\n    { \"role\": \"user\", \"content\": \"{{ $json.user_prompt }}\" }\n  ],\n  \"temperature\": {{ $json.temperature }},\n  \"max_tokens\": {{ $json.max_tokens }}\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 掃描潛在客戶",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 解析 Leads & 評分\n// ==========================================\nconst ai = $input.first().json;\nconst content = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst timestamp = new Date().toISOString();\n\nlet leads = [];\ntry {\n  const match = content.match(/\\[[\\s\\S]*\\]/);\n  if (match) leads = JSON.parse(match[0]);\n} catch (e) {}\n\nconst hotLeads = leads.filter(l => l.grade === 'Hot' || l.score >= 80);\nconst warmLeads = leads.filter(l => l.grade === 'Warm' || (l.score >= 50 && l.score < 80));\nconst coldLeads = leads.filter(l => l.grade === 'Cold' || l.score < 50);\n\n// Telegram 報告\nlet telegramMsg = `🎯 *Lead Machine 報告*\\n`;\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\ntelegramMsg += `📅 ${timestamp.split('T')[0]}\\n`;\ntelegramMsg += `👥 總 Leads: ${leads.length}\\n`;\ntelegramMsg += `🔥 Hot: ${hotLeads.length} | 🟡 Warm: ${warmLeads.length} | 🔵 Cold: ${coldLeads.length}\\n`;\ntelegramMsg += `🪙 Token: ${tokens}\\n`;\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\nif (hotLeads.length > 0) {\n  telegramMsg += `🔥 *Hot Leads:*\\n`;\n  hotLeads.slice(0, 5).forEach((l, i) => {\n    telegramMsg += `${i+1}. ${l.company || l.contact_name || 'Unknown'} (${l.score || '?'}/100)\\n`;\n    telegramMsg += `   📍 ${l.source || ''} | 💼 ${l.title || ''}\\n`;\n    telegramMsg += `   💬 \"${(l.pain_signal || '').substring(0, 60)}\"\\n\\n`;\n  });\n}\n\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n📤 已推送 Hot Leads 至 LinkedIn Agent`;\n\nreturn [{\n  json: {\n    success: true,\n    leads: leads,\n    hot_leads: hotLeads,\n    warm_leads: warmLeads,\n    cold_leads: coldLeads,\n    total_count: leads.length,\n    hot_count: hotLeads.length,\n    warm_count: warmLeads.length,\n    tokens_used: tokens,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析 & 評分 Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "Leads資料庫",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.total_count }}" },
+            { "column": "C", "value": "={{ $json.hot_count }}" },
+            { "column": "D", "value": "={{ $json.warm_count }}" },
+            { "column": "E", "value": "={{ $json.tokens_used }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔 Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 報告",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 觸發 LinkedIn 開發 Agent（只推 Hot Leads）\nconst data = $input.first().json;\nconst hotLeads = data.hot_leads || [];\n\nif (!hotLeads.length) {\n  return [{ json: { status: 'skipped', reason: 'No hot leads to outreach', timestamp: data.timestamp } }];\n}\n\nreturn [{\n  json: {\n    action: 'linkedin_outreach',\n    leads: hotLeads.slice(0, 5),\n    lead_count: hotLeads.length,\n    template: 'personalized_icebreaker',\n    timestamp: data.timestamp\n  }\n}];"
+      },
+      "id": "code-trigger-linkedin",
+      "name": "📤 觸發 LinkedIn Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 600]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/linkedin-outreach",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json) }}"
+      },
+      "id": "http-linkedin",
+      "name": "🌐 呼叫 LinkedIn Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1500, 600]
+    }
+  ],
+  "connections": {
+    "⏰ 每 12 小時掃描": {
+      "main": [[{ "node": "🧠 組裝獲客 Agent", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝獲客 Agent": {
+      "main": [[{ "node": "🤖 Agent 掃描潛在客戶", "type": "main", "index": 0 }]]
+    },
+    "🤖 Agent 掃描潛在客戶": {
+      "main": [[{ "node": "📊 解析 & 評分 Leads", "type": "main", "index": 0 }]]
+    },
+    "📊 解析 & 評分 Leads": {
+      "main": [
+        [{ "node": "📊 存檔 Leads", "type": "main", "index": 0 }],
+        [{ "node": "📨 Telegram 報告", "type": "main", "index": 0 }],
+        [{ "node": "📤 觸發 LinkedIn Agent", "type": "main", "index": 0 }]
+      ]
+    },
+    "📤 觸發 LinkedIn Agent": {
+      "main": [[{ "node": "🌐 呼叫 LinkedIn Agent", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "lead-gen" },
+    { "name": "layer-3" },
+    { "name": "nick-saraev" },
+    { "name": "growth" }
+  ],
+  "staticData": null
+}

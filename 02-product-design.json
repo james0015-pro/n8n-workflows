@@ -1,0 +1,296 @@
+{
+  "name": "🧠 02 - Product Design 產品設計部",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/product-design",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 接收痛點 (來自 Pain Hunter)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 接收痛點 → 分類 → 預估市場 → 挑選進入設計\nconst pains = $input.first().json.top_5 || $input.first().json;\nconst candidates = Array.isArray(pains) ? pains : [pains];\n\nconst scored = candidates.map(p => {\n  const title = (p.title || '').toLowerCase();\n  // 自動化可行性評分\n  const autoKeywords = ['automate','自動','workflow','api','整合','connect','sync','同步','通知','alert','remind','提醒','generate','生成','summarize','摘要','convert','轉換','track','追蹤'];\n  const autoScore = autoKeywords.filter(k => title.includes(k)).length * 10;\n  // 市場潛力 (有現有討論 = 需求存在)\n  const marketSignal = (p.pain_score || 0) / 10;\n  // 技術可行性 (n8n能做到的事)\n  const techFeasibility = autoScore > 0 ? 8 : 4;\n  \n  return {\n    ...p,\n    auto_score: Math.min(autoScore, 30),\n    market_signal: Math.round(marketSignal * 10) / 10,\n    tech_feasibility: techFeasibility,\n    total_design_score: Math.round((autoScore + marketSignal + techFeasibility) * 10) / 10,\n    candidate: autoScore >= 10 && marketSignal > 1\n  };\n});\n\nscored.sort((a,b) => b.total_design_score - a.total_design_score);\nconst selected = scored.filter(s => s.candidate).slice(0, 3);\n\nreturn selected.length > 0 \n  ? selected.map(s => ({ json: s }))\n  : [{ json: { status: 'no_candidates', message: '今日無適合進入設計的痛點', date: new Date().toISOString() } }];"
+      },
+      "id": "code-select",
+      "name": "🎯 痛點篩選器",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 生成產品設計提示詞 → 送 OpenAI 生成完整 Spec\nconst pain = $input.first().json;\nif (pain.status === 'no_candidates') return [$input.first()];\n\nconst prompt = `You are a product designer for an n8n-based automation SaaS company. \n\nPAIN POINT: \"${pain.title}\"\nDESCRIPTION: \"${pain.description || ''}\"\nSOURCE: ${pain.source || 'unknown'}\n\nCreate a LEAN PRODUCT SPEC in the following JSON format:\n{\n  \"product_name\": \"Catchy product name (max 4 words)\",\n  \"tagline\": \"One-line value proposition (max 15 words)\",\n  \"problem_statement\": \"What pain does this solve? (2 sentences)\",\n  \"target_user\": \"Who has this pain? (be specific)\",\n  \"solution_overview\": \"How the product works (3 sentences)\",\n  \"n8n_workflow_architecture\": {\n    \"trigger\": \"What starts the workflow?\",\n    \"steps\": [\"Step 1\", \"Step 2\", \"Step 3\", \"Step 4\", \"Step 5\"],\n    \"ai_integration\": \"Which AI API is needed?\",\n    \"output\": \"What does the user get?\"\n  },\n  \"frontend_requirements\": {\n    \"type\": \"web_app | telegram_bot | chrome_extension | mobile_app\",\n    \"key_screens\": [\"Screen 1\", \"Screen 2\"],\n    \"user_flow\": \"Step by step user journey\"\n  },\n  \"monetization\": {\n    \"model\": \"freemium | subscription | one_time | usage_based\",\n    \"suggested_price\": \"$X/month\",\n    \"free_tier_limit\": \"What's free?\"\n  },\n  \"mvp_scope\": \"What to build in 3 days\",\n  \"success_metrics\": [\"Metric 1\", \"Metric 2\"]\n}\n\nReturn ONLY valid JSON, no markdown, no explanation.`;\n\nreturn [{ json: { prompt, pain } }];"
+      },
+      "id": "code-prompt",
+      "name": "✍️ 生成 Spec Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\"role\": \"user\", \"content\": \"{{ $json.prompt }}\"}],\n  \"temperature\": 0.7,\n  \"response_format\": {\"type\": \"json_object\"}\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 OpenAI 生成 Spec",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 解析 OpenAI 回傳 → 正規化 Spec + 存入 Sheets\nconst aiResponse = $input.first().json;\nconst rawContent = aiResponse.choices?.[0]?.message?.content || '{}';\n\nlet spec;\ntry {\n  spec = JSON.parse(rawContent);\n} catch(e) {\n  // 嘗試清理 markdown code blocks\n  const cleaned = rawContent.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  try { spec = JSON.parse(cleaned); } catch(e2) {\n    spec = { error: 'parse_failed', raw: rawContent.substring(0, 500) };\n  }\n}\n\nspec.spec_id = 'SPEC-' + Date.now().toString(36).toUpperCase();\nspec.created_at = new Date().toISOString();\nspec.status = 'ready_for_dev';\nspec.original_pain = $input.first().json.pain?.title || '';\n\nreturn [{ json: spec }];"
+      },
+      "id": "code-parse",
+      "name": "📋 解析 + 正規化 Spec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "產品規格庫",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.spec_id }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.product_name }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.tagline }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.monetization.model }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.monetization.suggested_price }}"
+            },
+            {
+              "column": "F",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "column": "G",
+              "value": "={{ $json.original_pain }}"
+            },
+            {
+              "column": "H",
+              "value": "={{ $json.created_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 Google Sheets 存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const spec = $input.first().json;\nconst msg = `🎨 *新產品規格書* #${spec.spec_id}\\n━━━━━━━━━━━━━━━━━\\n📌 *${spec.product_name || '未命名'}*\\n💬 ${spec.tagline || ''}\\n\\n📋 *架構:*\\n${(spec.n8n_workflow_architecture?.steps || []).map((s,i) => `${i+1}. ${s}`).join('\\n')}\\n\\n🖥️ *前端:* ${spec.frontend_requirements?.type || 'web_app'}\\n💰 *定價:* ${spec.monetization?.suggested_price || 'TBD'} (${spec.monetization?.model || 'freemium'})\\n\\n⚡ 狀態: 已送入開發管線`;\nreturn [{ json: { telegram_msg: msg, spec } }];"
+      },
+      "id": "code-telegram",
+      "name": "📝 Telegram 通知",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-send",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1750,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, spec_id:$json.spec_id, product_name:$json.product_name, status:'ready_for_dev' } }}"
+      },
+      "id": "respond-webhook",
+      "name": "📤 Respond (串接下個部門)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1750,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🧠 Product Design 產品設計部\\n\\n- 接收痛點獵手的 Top 5\\n- AI 評估可行性 + 市場潛力\\n- OpenAI 自動生成完整 Spec\\n- 規格庫 Google Sheets 存檔\\n- Telegram 通知開發團隊",
+        "height": 200,
+        "width": 300
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收痛點 (來自 Pain Hunter)": {
+      "main": [
+        [
+          {
+            "node": "🎯 痛點篩選器",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎯 痛點篩選器": {
+      "main": [
+        [
+          {
+            "node": "✍️ 生成 Spec Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✍️ 生成 Spec Prompt": {
+      "main": [
+        [
+          {
+            "node": "🤖 OpenAI 生成 Spec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 OpenAI 生成 Spec": {
+      "main": [
+        [
+          {
+            "node": "📋 解析 + 正規化 Spec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 解析 + 正規化 Spec": {
+      "main": [
+        [
+          {
+            "node": "📊 Google Sheets 存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 Telegram 通知",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Google Sheets 存檔": {
+      "main": [
+        [
+          {
+            "node": "📤 Respond (串接下個部門)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 Telegram 通知": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "product-design"
+    }
+  ],
+  "staticData": null
+}

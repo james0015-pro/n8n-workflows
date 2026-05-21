@@ -1,0 +1,158 @@
+{
+  "name": "📊 22 - AGENT ANALYTICS 數據分析",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每日分析",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ts = new Date().toISOString();\nconst agentPersonality = `你是 **數據分析 Agent (Analytics)**，專精 SaaS 指標分析。\n分析: MRR, ARR, Churn, LTV, CAC, Conversion Rate, NPS\n產出每日數據報告，用數字說話。`;\nreturn [{ json: { agent_name:'Analytics', agent_layer:3, agent_personality:agentPersonality, agent_task:'產出今日數據報告。', model:'gpt-4o-mini', temperature:0.3, max_tokens:2000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Analytics Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.3,\"max_tokens\":2000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 數據分析",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai=$input.first().json; const c=ai.choices?.[0]?.message?.content||''; const t=ai.usage?.total_tokens||0; const ts=new Date().toISOString(); return [{ json:{success:true,report:c,tokens_used:t,telegram_msg:`📊 *Analytics*\\n━━━━━━━━━━━\\n📅 ${ts.split('T')[0]}\\n${c.substring(0,500)}\\n🪙 ${t} tokens`,timestamp:ts}}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析報告",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每日分析": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 Analytics Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 Analytics Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 數據分析",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 數據分析": {
+      "main": [
+        [
+          {
+            "node": "📊 解析報告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 解析報告": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "analytics"
+    },
+    {
+      "name": "layer-3"
+    }
+  ],
+  "staticData": null
+}

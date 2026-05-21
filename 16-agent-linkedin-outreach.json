@@ -1,0 +1,180 @@
+{
+  "name": "💼 16 - AGENT LINKEDIN OUTREACH 開發",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/linkedin-outreach",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收 Hot Leads",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT LINKEDIN OUTREACH =====\n// Nick Saraev LinkedIn 開發系統\n// 自動生成個人化觸達訊息\n\nconst body = $input.first().json.body || $input.first().json;\nconst leads = body.leads || [];\nconst ts = new Date().toISOString();\nif (!leads.length) return [{ json: { status:'skipped', reason:'No leads' }}];\n\nconst agentPersonality = `你是 **LinkedIn 開發 Agent**，頂尖的 B2B 銷售開發專家。\n你專精撰寫高回覆率的 LinkedIn 冷觸達訊息。\n\n## 你的訊息公式 (Icebreaker Method)\n1. 個人化開場 (提及對方的貼文/成就/公司)\n2. 共鳴痛點 (你了解他們的痛苦)\n3. 簡單解決方案 (一句話)\n4. 低門檻 CTA (15分鐘 demo, 不是推銷)\n\n## 訊息規則\n- 300字以內\n- 不要推銷感\n- 先給價值再要求\n- 問題結尾提高回覆率\n\n## 輸出\n每個 lead 產出一條個人化訊息 + 建議發送時間`;\n\nconst userPrompt = `為以下 leads 撰寫 LinkedIn 觸達訊息：\\n${JSON.stringify(leads.slice(0,5))}\\n\\n每條訊息 300 字內，個人化，不要推銷感。輸出 JSON 陣列。`;\n\nreturn [{ json: { agent_name:'LinkedIn Outreach', agent_layer:3, agent_personality:agentPersonality, agent_task:userPrompt, model:'gpt-4o-mini', temperature:0.7, max_tokens:3000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 LinkedIn Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.7,\"max_tokens\":3000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成訊息",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst c = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\nlet messages = [];\ntry { const m = c.match(/\\[[\\s\\S]*\\]/); if(m) messages = JSON.parse(m[0]); } catch(e) {}\nconst msg = `💼 *LinkedIn Outreach*\\n━━━━━━━━━━━\\n📅 ${ts.split('T')[0]}\\n✉️ ${messages.length} 條個人化訊息\\n🪙 ${tokens} tokens\\n━━━━━━━━━━━\\n${messages.slice(0,3).map((m,i) => `*${i+1}.* ${(m.message||m.body||'').substring(0,60)}...`).join('\\n')}`;\nreturn [{ json: { success:true, messages, message_count:messages.length, tokens_used:tokens, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析訊息",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:true,messages:$json.messages,count:$json.message_count} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收 Hot Leads": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 LinkedIn Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 LinkedIn Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 生成訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 生成訊息": {
+      "main": [
+        [
+          {
+            "node": "📊 解析訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 解析訊息": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "linkedin"
+    },
+    {
+      "name": "outreach"
+    },
+    {
+      "name": "layer-3"
+    },
+    {
+      "name": "nick-saraev"
+    }
+  ],
+  "staticData": null
+}

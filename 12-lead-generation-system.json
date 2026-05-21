@@ -1,0 +1,313 @@
+{
+  "name": "🎯 12 - Lead Generation System 客戶開發系統",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/lead-generator",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 輸入產業+地點",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst industry = body.industry || 'marketing agency';\nconst location = body.location || 'San Francisco';\nconst keywords = body.keywords || industry;\nreturn [{ json: { industry, location, keywords, limit: body.limit || 50, timestamp: new Date().toISOString() } }];"
+      },
+      "id": "code-params",
+      "name": "📋 解析搜尋參數",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://maps.googleapis.com/maps/api/place/textsearch/json?query={{ $json.keywords }}+in+{{ $json.location }}&key={{ $env.GOOGLE_MAPS_API_KEY }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-google-maps",
+      "name": "🌐 Google Maps 搜尋商家",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.apollo.io/v1/mixed_people/search?q_organization_keyword_tags={{ $json.keywords }}&page=1&per_page=25",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "{{ $env.APOLLO_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-apollo",
+      "name": "🌐 Apollo.io 搜尋聯絡人",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inputs = $input.all();\nconst leads = [];\n\n// 處理 Google Maps 結果\nconst mapsData = inputs[0]?.json;\nif (mapsData?.results) {\n  for (const r of mapsData.results.slice(0, 25)) {\n    leads.push({\n      name: r.name, address: r.formatted_address || '', rating: r.rating || 0,\n      total_ratings: r.user_ratings_total || 0, place_id: r.place_id,\n      types: (r.types || []).join(', '), source: 'Google Maps',\n      has_website: !!r.website, business_status: r.business_status || 'unknown'\n    });\n  }\n}\n\n// 處理 Apollo 結果\nconst apolloData = inputs[1]?.json;\nif (apolloData?.people) {\n  for (const p of apolloData.people) {\n    leads.push({\n      name: `${p.first_name||''} ${p.last_name||''}`.trim(),\n      title: p.title || '', company: p.organization_name || '',\n      email: p.email || '', linkedin: p.linkedin_url || '',\n      source: 'Apollo.io', industry: p.organization_industry || ''\n    });\n  }\n}\n\n// AI-ready 評分\nfor (const l of leads) {\n  l.rating_score = (l.rating || 0) * 2;\n  l.data_richness = (l.email ? 30 : 0) + (l.linkedin ? 20 : 0) + (l.website ? 20 : 0) + (l.title ? 15 : 0) + (l.phone ? 15 : 0);\n  l.lead_score = Math.round((l.rating_score + l.data_richness) * 10) / 10;\n  l.analyzed_at = new Date().toISOString();\n}\n\nleads.sort((a,b) => b.lead_score - a.lead_score);\nreturn leads.slice(0, 30).map((l,i) => ({ json: { rank: i+1, ...l } }));"
+      },
+      "id": "code-merge-score",
+      "name": "🧠 合併 + AI 評分",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $json.rank }}",
+          "mode": "={{ $json.rank }}"
+        },
+        "sheetName": "潛在客戶名單",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.rank }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.company || $json.address }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.lead_score }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.source }}"
+            },
+            {
+              "column": "F",
+              "value": "={{ $json.email || '' }}"
+            },
+            {
+              "column": "G",
+              "value": "={{ $json.linkedin || '' }}"
+            },
+            {
+              "column": "H",
+              "value": "={{ $json.analyzed_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 客戶名單存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const leads = $input.all().slice(0, 10);\nconst date = new Date().toISOString().split('T')[0];\nlet rpt = `🎯 *潛在客戶 Top 10* — ${date}\\n━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\nfor (const l of leads) {\n  const d = l.json;\n  rpt += `*#${d.rank}* ⭐ ${d.lead_score}分\\n📌 ${d.name}\\n🏢 ${d.company || d.address || ''}\\n📂 ${d.source}${d.title?' | '+d.title:''}\\n📧 ${d.email || '無'} | 🔗 ${d.linkedin || '無'}\\n\\n`;\n}\nrpt += `━━━━━━━━━━━━━━━━━━━━━\\n📊 共 ${$input.all().length} 筆有效名單`;\nreturn [{ json: { report: rpt, top_10: leads.map(l=>l.json), total: $input.all().length } }];"
+      },
+      "id": "code-report",
+      "name": "📝 Telegram 報告",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.report }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, total:$json.total, top_10:$json.top_10 } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 輸出",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🎯 Lead Generation System\\n\\n## 自動客戶開發\\n- Google Maps 商家搜尋\\n- Apollo.io 聯絡人搜尋\\n- AI 評分排序\\n- 輸出 Top 30 名單\\n\\n## 定價\\n- 建置費 $2,000\\n- 月費 $500\\n- 包含每月 500 筆名單",
+        "height": 240,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 產品說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 輸入產業+地點": {
+      "main": [
+        [
+          {
+            "node": "📋 解析搜尋參數",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 解析搜尋參數": {
+      "main": [
+        [
+          {
+            "node": "🌐 Google Maps 搜尋商家",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 Apollo.io 搜尋聯絡人",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Google Maps 搜尋商家": {
+      "main": [
+        [
+          {
+            "node": "🧠 合併 + AI 評分",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Apollo.io 搜尋聯絡人": {
+      "main": [
+        [
+          {
+            "node": "🧠 合併 + AI 評分",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🧠 合併 + AI 評分": {
+      "main": [
+        [
+          {
+            "node": "📊 客戶名單存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 Telegram 報告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 客戶名單存檔": {
+      "main": [
+        [
+          {
+            "node": "📤 Webhook 輸出",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 Telegram 報告": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "product"
+    },
+    {
+      "name": "lead-gen"
+    },
+    {
+      "name": "sellable"
+    }
+  ],
+  "staticData": null
+}

@@ -1,0 +1,174 @@
+{
+  "name": "🛠️ 03 - AGENT N8N BUILDER 開發者",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/n8n-builder",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收 PRD (from 02)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT N8N BUILDER =====\n// Layer 2：根據 PRD 自動生成 n8n workflow JSON\n\nconst body = $input.first().json.body || $input.first().json;\nconst products = body.products || [];\nconst ts = new Date().toISOString();\nconst goProducts = products.filter(p => (p.go_nogo||'').includes('✅'));\nif (!goProducts.length) return [{ json: { status:'skipped', reason:'No ✅ products' }}];\n\nconst agentPersonality = `你是 **n8n 開發者 Agent**，全球最頂尖的 n8n workflow 架構師。\n\n## 你的專長\n- 根據 PRD 一鍵生成完整 n8n workflow JSON\n- 精通所有節點類型及 TypeVersion\n- JSON 可直接匯入 n8n 使用\n\n## 節點規範\nWebhook: n8n-nodes-base.webhook v2\nSchedule: n8n-nodes-base.scheduleTrigger v1.1\nHTTP Request: n8n-nodes-base.httpRequest v4.1\nCode: n8n-nodes-base.code v2\nIF: n8n-nodes-base.if v2\nTelegram: n8n-nodes-base.telegram v1\nRespond: n8n-nodes-base.respondToWebhook v1.1\n\n## JSON 結構\n{\"name\":\"...\",\"nodes\":[...],\"connections\":{...},\"settings\":{\"executionOrder\":\"v1\"},\"tags\":[...],\"staticData\":null}\n\n## 連接語法\n\"Source\":{\"main\":[[{\"node\":\"Target\",\"type\":\"main\",\"index\":0}]]}\n\n## Code 節點\n$input.first().json, $input.all(), return [{ json: {...} }]\n\n## 環境變數\n{{ $env.OPENAI_API_KEY }}, {{ $env.TELEGRAM_BOT_TOKEN }}\n\n## 任務\n根據以下 PRD 生成完整的 workflow JSON。只輸出 JSON，不要其他文字。`;\n\nconst firstProduct = goProducts[0];\nconst userPrompt = `產品: ${firstProduct.product_name||'New'}\n定位: ${firstProduct.tagline||''}\n功能: ${JSON.stringify(firstProduct.mvp_features||[])}\nn8n方案: ${firstProduct.n8n_approach||''}\n請生成 workflow JSON。Webhook URL 用 https://n8n.yourdomain.com/webhook/xxx。`;\n\nreturn [{ json: { agent_name:'N8N Builder', agent_layer:2, agent_personality:agentPersonality, agent_task:userPrompt, model:'gpt-4o', temperature:0.3, max_tokens:8000, product_name:firstProduct.product_name, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Builder Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.3,\"max_tokens\":8000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成 Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst c = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\nconst prod = $input.all()[1]?.json?.product_name || 'Workflow';\n\nlet wf = null, valid = false, err = '';\ntry { wf = JSON.parse(c); valid = true; } catch(e1) {\n  try { const m = c.match(/```(?:json)?\\s*([\\s\\S]*?)```/); if(m) { wf = JSON.parse(m[1]); valid = true; } } catch(e2) {\n    try { const m = c.match(/\\{[\\s\\S]*\\}/); if(m) { wf = JSON.parse(m[0]); valid = true; } } catch(e3) { err = e3.message; }\n  }\n}\nif (valid && wf) {\n  if (!Array.isArray(wf.nodes)) { valid = false; err = 'No nodes'; }\n  if (!wf.connections) { valid = false; err = 'No connections'; }\n}\n\nconst nc = valid ? wf.nodes.length : 0;\nconst fn = `generated-${prod.replace(/[^a-zA-Z0-9\\u4e00-\\u9fff]/g,'-').substring(0,30)}-${ts.split('T')[0]}.json`;\nconst msg = valid\n  ? `🛠️ *Builder Agent*\\n━━━━━━━━━━━\\n📦 ${prod}\\n🔢 ${nc} nodes\\n📄 ${fn}\\n🪙 ${tokens}\\n━━━━━━━━━━━`\n  : `⚠️ *Builder 失敗*\\n📦 ${prod}\\n❌ ${err.substring(0,80)}`;\n\nreturn [{ json: { success:valid, product_name:prod, filename:fn, workflow_json:wf, node_count:nc, tokens_used:tokens, error:err, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-validate",
+      "name": "✅ 驗證 JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:$json.success,product:$json.product_name,nodes:$json.node_count} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收 PRD (from 02)": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 Builder Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 Builder Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 生成 Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 生成 Workflow": {
+      "main": [
+        [
+          {
+            "node": "✅ 驗證 JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ 驗證 JSON": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "builder"
+    },
+    {
+      "name": "layer-2"
+    }
+  ],
+  "staticData": null
+}

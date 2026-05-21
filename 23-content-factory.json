@@ -1,0 +1,218 @@
+{
+  "name": "📝 23 - CONTENT FACTORY AGENT 內容工廠",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/content-factory",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "🔗 輸入內容來源",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "content": "# 📝 CONTENT FACTORY AGENT\n\nNick Saraev 內容變現系統的核心！\n一條內容進去，五種格式出來。\n\n流程：\nYouTube URL → 字幕 → Agent 分析\n→ 5 種內容格式：\n1. 📝 深度部落格文章\n2. 🧵 Twitter/X Thread\n3. 💼 LinkedIn 專業貼文\n4. 📧 Email 電子報\n5. 📊 精華摘要卡\n\n產出：Google Sheets + Telegram",
+        "height": 350,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 Content Factory 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📝 解析輸入\n// ==========================================\nconst body = $input.first().json.body || $input.first().json;\nconst url = body.url || body.youtube_url || body.content_url || '';\nconst textInput = body.text || body.content || '';\nconst timestamp = new Date().toISOString();\n\n// 判斷輸入類型\nlet contentType = 'text';\nlet source = '';\nlet videoId = '';\n\nif (url && (url.includes('youtube.com') || url.includes('youtu.be'))) {\n  contentType = 'youtube';\n  source = url;\n  if (url.includes('youtu.be/')) videoId = url.split('youtu.be/')[1]?.split('?')[0] || '';\n  else if (url.includes('v=')) videoId = url.split('v=')[1]?.split('&')[0] || '';\n  else if (url.includes('/shorts/')) videoId = url.split('/shorts/')[1]?.split('?')[0] || '';\n} else if (url) {\n  contentType = 'url';\n  source = url;\n} else if (textInput) {\n  contentType = 'text';\n  source = 'direct_input';\n}\n\nreturn [{\n  json: {\n    content_type: contentType,\n    source: source,\n    video_id: videoId,\n    text_input: textInput,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse-input",
+      "name": "🔍 解析輸入",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "is-youtube",
+              "leftValue": "={{ $json.content_type }}",
+              "rightValue": "youtube",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-youtube",
+      "name": "▶️ 是 YouTube？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://youtubetranscript.com/?v={{ $json.video_id }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-transcript",
+      "name": "🌐 抓取字幕",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📝 解析字幕 → 純文字\n// ==========================================\nconst transcriptData = $input.first().json;\nlet fullText = '';\n\n// 處理 youtubetranscript.com 的回應\nif (Array.isArray(transcriptData)) {\n  fullText = transcriptData.map(item => item.text || '').join(' ');\n} else if (typeof transcriptData === 'string') {\n  fullText = transcriptData;\n} else if (transcriptData.transcript) {\n  fullText = transcriptData.transcript;\n} else {\n  // 嘗試從 XML/HTML 中提取文字\n  const str = JSON.stringify(transcriptData);\n  const matches = str.match(/\"text\":\"([^\"]+)\"/g);\n  if (matches) {\n    fullText = matches.map(m => m.replace(/\"text\":\"|\"/g, '')).join(' ');\n  }\n}\n\n// 截斷過長內容（OpenAI context limit）\nconst maxLen = 15000;\nif (fullText.length > maxLen) {\n  fullText = fullText.substring(0, maxLen) + '...(truncated)';\n}\n\nconst sourceInfo = $input.all()[1]?.json || {};\n\nreturn [{\n  json: {\n    source: sourceInfo.source,\n    content_type: 'youtube',\n    full_text: fullText,\n    text_length: fullText.length,\n    timestamp: sourceInfo.timestamp\n  }\n}];"
+      },
+      "id": "code-transcript",
+      "name": "📄 解析字幕文字",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nreturn [{ json: { ...input, content_type: 'url', full_text: input.text_input || JSON.stringify(input) } }];"
+      },
+      "id": "code-text-prep",
+      "name": "📄 純文字模式",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🧠 CONTENT FACTORY AGENT SYSTEM PROMPT\n// ==========================================\nconst input = $input.first().json;\nconst fullText = input.full_text || '';\n\nconst agentPersonality = `你是 **內容工廠 Agent**，Nick Saraev 內容變現系統的核心執行者。你能把任何一段內容（YouTube 影片、部落格文章、Podcast 逐字稿）轉換成 5 種高品質的內容格式。\n\n## 你的 5 種輸出格式\n\n### 1. 📝 深度部落格文章\n- 1500-2500 字\n- SEO 友善的 H2/H3 標題結構\n- 包含引言、主體、結論\n- 加入 3-5 個實用 takeaways\n\n### 2. 🧵 Twitter/X Thread\n- 8-12 條 Tweet 的 thread\n- 第一條是 hook（吸引點擊）\n- 每條 200-280 字元\n- 結尾有 CTA\n\n### 3. 💼 LinkedIn 專業貼文\n- 專業語氣、較長段落\n- 以故事或數據開頭\n- 3-5 個 bullet points\n- 結尾有提問促進互動\n\n### 4. 📧 Email 電子報\n- 吸引人的 subject line\n- 個人化的開場白\n- 主要內容 300-500 字\n- 明確的 CTA\n\n### 5. 📊 精華摘要卡\n- 5 個 bullet points 的核心摘要\n- 1 句金句 quote\n- 3 個關鍵數字/統計\n- 適合做成圖片卡片\n\n## 風格指南\n- 語氣：專業但不僵硬，有溫度\n- 用繁體中文\n- 可以夾雜英文專有名詞\n- 每個格式都要能獨立閱讀\n- 避免與原文一模一樣的措辭\n- 加入你自己的專業見解`;\n\nconst userPrompt = `請將以下內容轉換成 5 種格式：\n\n原始內容：\n${fullText.substring(0, 12000)}\n\n請輸出嚴格的 JSON：\n{\n  \"blog_post\": \"部落格全文\",\n  \"twitter_thread\": [\"tweet1\", \"tweet2\", ...],\n  \"linkedin_post\": \"LinkedIn 貼文\",\n  \"email_newsletter\": { \"subject\": \"主旨\", \"body\": \"內文\" },\n  \"summary_card\": { \"bullets\": [\"重點1\", ...], \"quote\": \"金句\", \"key_stats\": [\"數字1\", ...] }\n}`;\n\nreturn [{\n  json: {\n    system_prompt: agentPersonality,\n    user_prompt: userPrompt,\n    content_type: input.content_type,\n    source: input.source,\n    text_length: fullText.length,\n    model: 'gpt-4o-mini',\n    temperature: 0.7,\n    max_tokens: 4000,\n    timestamp: input.timestamp\n  }\n}];"
+      },
+      "id": "code-assemble-agent",
+      "name": "🧠 組裝內容工廠 Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"{{ $json.model }}\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"{{ $json.system_prompt }}\" },\n    { \"role\": \"user\", \"content\": \"{{ $json.user_prompt }}\" }\n  ],\n  \"temperature\": {{ $json.temperature }},\n  \"max_tokens\": {{ $json.max_tokens }}\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成 5 格式",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1750, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 解析結果 & 輸出\n// ==========================================\nconst ai = $input.first().json;\nconst content = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst timestamp = new Date().toISOString();\n\nlet result = null;\ntry {\n  const match = content.match(/\\{[\\s\\S]*\\}/);\n  if (match) result = JSON.parse(match[0]);\n} catch (e) {}\n\nconst hasBlog = result?.blog_post?.length > 100;\nconst hasTwitter = Array.isArray(result?.twitter_thread) && result.twitter_thread.length >= 5;\nconst hasLinkedIn = result?.linkedin_post?.length > 100;\nconst hasEmail = result?.email_newsletter?.body?.length > 100;\nconst hasSummary = Array.isArray(result?.summary_card?.bullets);\nconst formatCount = [hasBlog, hasTwitter, hasLinkedIn, hasEmail, hasSummary].filter(Boolean).length;\n\nconst telegramMsg = `📝 *內容工廠報告*\\n━━━━━━━━━━━━━━━━━━━━━\\n📅 ${timestamp.split('T')[0]}\\n✅ 成功生成 ${formatCount}/5 格式\\n📋 部落格: ${hasBlog ? '✅' : '❌'}\\n🧵 Twitter: ${hasTwitter ? '✅' : '❌'}\\n💼 LinkedIn: ${hasLinkedIn ? '✅' : '❌'}\\n📧 Email: ${hasEmail ? '✅' : '❌'}\\n📊 摘要: ${hasSummary ? '✅' : '❌'}\\n🪙 Token: ${tokens}\\n━━━━━━━━━━━━━━━━━━━━━`;\n\nreturn [{\n  json: {\n    success: formatCount >= 3,\n    formats_generated: formatCount,\n    blog_post: result?.blog_post || '',\n    twitter_thread: result?.twitter_thread || [],\n    linkedin_post: result?.linkedin_post || '',\n    email_newsletter: result?.email_newsletter || {},\n    summary_card: result?.summary_card || {},\n    tokens_used: tokens,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析 5 格式結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "內容工廠記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.formats_generated }}" },
+            { "column": "C", "value": "={{ $json.tokens_used }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔 Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2250, 200]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [2250, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:$json.success, formats:$json.formats_generated, has_blog:!!$json.blog_post, has_twitter:!!$json.twitter_thread.length, has_linkedin:!!$json.linkedin_post, has_email:!!$json.email_newsletter.body } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [2250, 600]
+    }
+  ],
+  "connections": {
+    "🔗 輸入內容來源": {
+      "main": [[{ "node": "🔍 解析輸入", "type": "main", "index": 0 }]]
+    },
+    "🔍 解析輸入": {
+      "main": [[{ "node": "▶️ 是 YouTube？", "type": "main", "index": 0 }]]
+    },
+    "▶️ 是 YouTube？": {
+      "main": [
+        [{ "node": "🌐 抓取字幕", "type": "main", "index": 0 }],
+        [{ "node": "📄 純文字模式", "type": "main", "index": 0 }]
+      ]
+    },
+    "🌐 抓取字幕": {
+      "main": [[{ "node": "📄 解析字幕文字", "type": "main", "index": 0 }]]
+    },
+    "📄 解析字幕文字": {
+      "main": [[{ "node": "🧠 組裝內容工廠 Agent", "type": "main", "index": 0 }]]
+    },
+    "📄 純文字模式": {
+      "main": [[{ "node": "🧠 組裝內容工廠 Agent", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝內容工廠 Agent": {
+      "main": [[{ "node": "🤖 Agent 生成 5 格式", "type": "main", "index": 0 }]]
+    },
+    "🤖 Agent 生成 5 格式": {
+      "main": [[{ "node": "📊 解析 5 格式結果", "type": "main", "index": 0 }]]
+    },
+    "📊 解析 5 格式結果": {
+      "main": [
+        [{ "node": "📊 存檔 Google Sheets", "type": "main", "index": 0 }],
+        [{ "node": "📨 Telegram 推播", "type": "main", "index": 0 }],
+        [{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "content-factory" },
+    { "name": "layer-2" },
+    { "name": "nick-saraev" }
+  ],
+  "staticData": null
+}

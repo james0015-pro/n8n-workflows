@@ -1,0 +1,240 @@
+{
+  "name": "📈 05 - Growth Ops 增長營運部",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/growth-ops",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 接收上線產品 (來自 Frontend)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 生成所有行銷素材\nconst product = $input.first().json;\nconst name = product.product_name || 'New Product';\nconst desc = product.tagline || product.problem_statement || 'Automation tool';\nconst url = product.preview_url || 'https://yourdomain.com';\n\nconst marketing = {\n  product_name: name,\n  landing_url: url,\n  // Social media posts\n  tweets: [\n    `🚀 Just launched: ${name} — ${desc}. Built with n8n + AI in 3 days. #buildinpublic #indiehacker`,\n    `Tired of ${desc.toLowerCase()}? I built ${name} to solve this. Check it out: ${url}`,\n    `${name} went from idea to live in 72 hours. Here's how I built it with n8n automation: 🧵`\n  ],\n  // Product Hunt\n  product_hunt: {\n    name: name,\n    tagline: desc.substring(0, 60),\n    topics: ['Automation', 'Productivity', 'AI', 'No-Code'],\n    launch_date: new Date().toISOString().split('T')[0]\n  },\n  // SEO blog post outline\n  blog_outline: {\n    title: `How to Automate ${name.split(' ').pop()} in 2025 (Complete Guide)`,\n    sections: ['The Problem', 'Traditional Solutions', 'How ' + name + ' Works', 'Setup in 5 Minutes', 'Pricing', 'FAQ'],\n    target_keywords: ['automation', 'workflow', 'n8n', 'AI tool', name.toLowerCase()]\n  },\n  // Pricing\n  pricing: {\n    free_tier: '10 uses/month',\n    pro_tier: '$9/month - 500 uses',\n    business_tier: '$49/month - unlimited',\n    stripe_link: 'https://buy.stripe.com/your-link'\n  },\n  status: 'marketing_ready',\n  generated_at: new Date().toISOString()\n};\n\nreturn [{ json: marketing }];"
+      },
+      "id": "code-marketing",
+      "name": "📢 行銷素材生成",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\n    \"role\": \"user\",\n    \"content\": \"Write a comprehensive SEO-optimized blog post (1000 words) about: {{ $json.blog_outline.title }}. Include sections: {{ JSON.stringify($json.blog_outline.sections) }}. Use keywords: {{ JSON.stringify($json.blog_outline.target_keywords) }}. Format in markdown. Add a call to action at the end linking to {{ $json.landing_url }}.\"\n  }],\n  \"temperature\": 0.7,\n  \"max_tokens\": 3000\n}"
+      },
+      "id": "http-ai-blog",
+      "name": "🤖 AI 生成 SEO 文章",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 組合所有行銷產出\nconst marketingData = $input.all()[0]?.json || {};\nconst aiBlog = $input.all()[1]?.json || {};\nconst blogContent = aiBlog.choices?.[0]?.message?.content || '';\n\n// 發送完整行銷包到 Telegram\nconst msg = `📈 *上線行銷包* — ${marketingData.product_name}\\n━━━━━━━━━━━━━━━━━\\n\\n*🐦 Twitter 貼文:*\\n${(marketingData.tweets || []).map((t,i) => `${i+1}. ${t}`).join('\\n\\n')}\\n\\n*🏆 Product Hunt:*\\n名稱: ${marketingData.product_hunt?.name}\\n標語: ${marketingData.product_hunt?.tagline}\\n標籤: ${(marketingData.product_hunt?.topics || []).join(', ')}\\n\\n*💰 定價:*\\n🆓 ${marketingData.pricing?.free_tier}\\n💎 ${marketingData.pricing?.pro_tier}\\n🏢 ${marketingData.pricing?.business_tier}\\n\\n*📝 SEO 文章:*\\n${blogContent.substring(0, 200)}...\\n\\n✅ 狀態: 行銷素材就緒`;\n\nreturn [{ json: { telegram_msg: msg, marketing: marketingData, blog: blogContent } }];"
+      },
+      "id": "code-assemble-marketing",
+      "name": "📦 行銷包組合",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "行銷追蹤",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.marketing.product_name }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.marketing.product_hunt.launch_date }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.marketing.status }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.marketing.landing_url }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.marketing.generated_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 行銷追蹤",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-send",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, product_name:$json.marketing.product_name, status:'marketing_ready', tweets:$json.marketing.tweets } }}"
+      },
+      "id": "respond-webhook",
+      "name": "📤 Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 📈 Growth Ops 增長營運部\\n\\n- 接收前端交付的產品\\n- 自動生成 Twitter 貼文\\n- Product Hunt 上架資訊\\n- AI 生成 SEO 部落格文\\n- 定價策略自動化\\n- 追蹤行銷成效",
+        "height": 220,
+        "width": 300
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收上線產品 (來自 Frontend)": {
+      "main": [
+        [
+          {
+            "node": "📢 行銷素材生成",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "📦 行銷包組合",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "📢 行銷素材生成": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI 生成 SEO 文章",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI 生成 SEO 文章": {
+      "main": [
+        [
+          {
+            "node": "📦 行銷包組合",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 行銷包組合": {
+      "main": [
+        [
+          {
+            "node": "📊 行銷追蹤",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 行銷追蹤": {
+      "main": [
+        [
+          {
+            "node": "📤 Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "growth-ops"
+    }
+  ],
+  "staticData": null
+}

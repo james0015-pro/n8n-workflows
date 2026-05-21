@@ -1,0 +1,232 @@
+{
+  "name": "📊 15 - YouTube Trend Detector 趨勢偵測器",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每 6 小時偵測",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const niches = [\n  { name: 'AI Automation', query: 'n8n automation tutorial', maxResults: 15 },\n  { name: 'SaaS Building', query: 'build SaaS AI', maxResults: 15 },\n  { name: 'Content Creation', query: 'AI content creation tool', maxResults: 15 },\n  { name: 'Business Automation', query: 'business automation AI', maxResults: 15 }\n];\nconst apiKey = '{{ $env.YOUTUBE_API_KEY }}';\nreturn niches.map(n => ({ json: { ...n, apiKey } }));"
+      },
+      "id": "code-niches",
+      "name": "📋 定義監控領域",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/youtube/v3/search?part=snippet&q={{ $json.query }}&type=video&order=viewCount&maxResults={{ $json.maxResults }}&publishedAfter={{ $today.minus(2,'days').format('yyyy-MM-dd') }}T00:00:00Z&key={{ $json.apiKey }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-youtube",
+      "name": "🌐 YouTube API 搜尋",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst niche = $input.all()[1]?.json || {};\nconst videos = [];\nif (data?.items) {\n  for (const item of data.items) {\n    const s = item.snippet;\n    videos.push({\n      videoId: item.id.videoId, title: s.title, channel: s.channelTitle,\n      description: (s.description || '').substring(0, 300),\n      publishedAt: s.publishedAt, thumbnail: s.thumbnails?.medium?.url || '',\n      niche: niche.name, url: 'https://youtube.com/watch?v=' + item.id.videoId\n    });\n  }\n}\n// 計算趨勢分數\nfor (const v of videos) {\n  const hoursSincePublished = Math.max(1, (Date.now() - new Date(v.publishedAt).getTime()) / 3600000);\n  v.freshness_score = Math.round(Math.max(0, 100 - hoursSincePublished * 2) * 10) / 10;\n  v.trend_score = v.freshness_score;\n}\nvideos.sort((a,b) => b.trend_score - a.trend_score);\nreturn videos.slice(0, 20).map((v,i) => ({ json: { rank: i+1, ...v } }));"
+      },
+      "id": "code-analyze",
+      "name": "🧠 趨勢分析 + 評分",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $json.videoId }}",
+          "mode": "={{ $json.videoId }}"
+        },
+        "sheetName": "熱門趨勢影片",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.rank }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.title }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.channel }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.trend_score }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.niche }}"
+            },
+            {
+              "column": "F",
+              "value": "={{ $json.publishedAt }}"
+            },
+            {
+              "column": "G",
+              "value": "={{ $json.url }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 趨勢記錄存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const vids = $input.all().slice(0, 5);\nlet rpt = `📊 *熱門影片趨勢報告*\\n━━━━━━━━━━━━━━━━━━━━━\\n`;\nfor (const v of vids) {\n  const d = v.json;\n  rpt += `🔥 *${d.title?.substring(0,70)}*\\n📺 ${d.channel} | 🏷️ ${d.niche}\\n📅 ${d.publishedAt?.split('T')[0]} | ⭐ ${d.trend_score}分\\n🔗 ${d.url}\\n\\n`;\n}\nrpt += `━━━━━━━━━━━━━━━━━━━━━\\n🔄 下次更新: 6 小時後`;\nreturn [{ json: { report: rpt, top_5: vids.map(v=>v.json) } }];"
+      },
+      "id": "code-report",
+      "name": "📝 Telegram 趨勢報告",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.report }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 📊 YouTube Trend Detector\\n\\n## 自動趨勢偵測\\n- 每 6 小時掃描 4 大領域\\n- 自動評分熱門影片\\n- Telegram 趨勢報告\\n- Google Sheets 歷史記錄\\n\\n## 賣給誰\\n- YouTuber / 創作者\\n- 行銷代理商\\n- 內容團隊\\n\\n## 定價\\n- 建置費 $1,500\\n- 月費 $300",
+        "height": 280,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 產品說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每 6 小時偵測": {
+      "main": [
+        [
+          {
+            "node": "📋 定義監控領域",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 定義監控領域": {
+      "main": [
+        [
+          {
+            "node": "🌐 YouTube API 搜尋",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 YouTube API 搜尋": {
+      "main": [
+        [
+          {
+            "node": "🧠 趨勢分析 + 評分",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 趨勢分析 + 評分": {
+      "main": [
+        [
+          {
+            "node": "📊 趨勢記錄存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 Telegram 趨勢報告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "product"
+    },
+    {
+      "name": "trend-detector"
+    },
+    {
+      "name": "sellable"
+    }
+  ],
+  "staticData": null
+}

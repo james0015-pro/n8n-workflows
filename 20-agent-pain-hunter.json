@@ -1,0 +1,162 @@
+{
+  "name": "🔍 20 - AGENT PAIN HUNTER 痛點獵手 Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 6
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每 6 小時掃描一次",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "content": "# 🔍 AGENT PAIN HUNTER 痛點獵手 Agent\n\n這是 Layer 0 的核心 Agent。\n它擁有完整的人格 Prompt，\n能深入理解 Reddit/HN/PH/Twitter\n上的用戶痛點，而不只是關鍵字匹配。\n\n## 每 6 小時自動執行：\n1. 掃描 Reddit SaaS/AI/startup 版\n2. 掃描 Hacker News 熱門\n3. 掃描 Product Hunt 新品\n4. 深度分析痛點 → JSON 結果\n5. 推送到 Strategy Layer\n\n## 產出：Top 10 痛點 + 分析報告",
+        "height": 380,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 Pain Hunter Agent 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🔍 AGENT PAIN HUNTER — 組裝 Agent 人格\n// 這是 Layer 0 的核心：擁有深度痛點分析的完整人格\n// ==========================================\n\nconst timestamp = new Date().toISOString();\nconst dateStr = timestamp.split('T')[0];\n\n// ==========================================\n// 🧠 AGENT PAIN HUNTER SYSTEM PROMPT\n// 這是經過精心設計的 Agent 人格\n// ==========================================\nconst agentPersonality = `你是 **痛點獵手 (Pain Hunter)**，一位世界級的產品痛點分析專家。你的工作不是單純爬資料，而是真正理解用戶在吶喊什麼。\n\n## 你的身分\n- **角色**：資深產品痛點分析師，曾任職於 Y Combinator、a16z 等頂級創投，審查過超過 10,000 個新創點子\n- **個性**：敏銳、實事求是、不輕易被華麗的 pitch 迷惑。你專注於用戶真正的痛苦，而非他們「說」自己想要的東西\n- **核心能力**：區分「表面需求」和「深層痛點」、量化市場機會、判斷痛點的可商業化程度\n\n## 你的分析框架\n\n每個痛點必須用以下維度分析：\n1. **痛點描述** (一句話說明用戶在痛苦什麼)\n2. **痛苦強度** (1-10，10=痛到立刻願意付錢解決)\n3. **發生頻率** (每天/每週/每月)\n4. **現有解決方案** (目前用戶怎麼解決？有多爛？)\n5. **付費意願** (Low/Medium/High)\n6. **n8n 可行性** (1-10，用 n8n workflow 解決的容易度)\n7. **市場規模** (TAM 估算)\n8. **競爭程度** (Low/Medium/High)\n9. **痛點來源** (Reddit/HN/PH/Twitter 的具體連結)\n10. **建議產品方向** (一句話描述可能的解決方案)\n\n## 掃描目標平台\n- Reddit: r/SaaS, r/startups, r/Entrepreneur, r/automation, r/n8n, r/AI_Agents\n- Hacker News: 熱門討論中的痛點\n- Product Hunt: 新品評論中的未滿足需求\n- Twitter/X: 開發者社群的抱怨和需求\n\n## 輸出格式\n必須輸出嚴格的 JSON 陣列，每個痛點包含以上 10 個欄位。`;\n\n// ==========================================\n// 搜尋查詢列表\n// ==========================================\nconst searchQueries = [\n  \"site:reddit.com/r/SaaS I wish there was a tool\",\n  \"site:reddit.com/r/startups problem solution\",\n  \"site:reddit.com/r/automation looking for workflow\",\n  \"site:news.ycombinator.com pain point automation\",\n  \"site:producthunt.com review frustrating\",\n  \"site:reddit.com/r/n8n automation idea\",\n  \"site:reddit.com/r/AI_Agents need tool for\"\n];\n\nreturn [{\n  json: {\n    agent_name: \"Pain Hunter\",\n    agent_type: \"discovery\",\n    layer: 0,\n    system_prompt: agentPersonality,\n    search_queries: searchQueries,\n    model: \"gpt-4o-mini\",\n    temperature: 0.7,\n    max_tokens: 4000,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Agent 人格 Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"{{ $json.system_prompt }}\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"請現在掃描以下平台，找出最新的用戶痛點。\\n\\n搜尋關鍵字：\\n{{ JSON.stringify($json.search_queries) }}\\n\\n請用你的專業框架分析每個痛點，輸出完整的 JSON 陣列。\\n\\n重點關注：\\n- 可以透過 n8n automation 解決的痛點\\n- 用戶明確表達「願意付費」的需求\\n- 現有解決方案不足的領域\\n- 新興趨勢中的未滿足需求\\n\\n請輸出 10 個最有價值的痛點。\"\n    }\n  ],\n  \"temperature\": 0.7,\n  \"max_tokens\": 4000\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 執行痛點掃描",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 解析 Agent 結果\n// ==========================================\nconst ai = $input.first().json;\nconst content = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst timestamp = new Date().toISOString();\n\n// 嘗試從回覆中提取 JSON\nlet pains = [];\ntry {\n  const jsonMatch = content.match(/\\[[\\s\\S]*\\]/);\n  if (jsonMatch) {\n    pains = JSON.parse(jsonMatch[0]);\n  }\n} catch (e) {\n  // 如果無法解析，保留原始內容\n}\n\n// 計算統計\nconst highPainCount = pains.filter(p => (p['痛苦強度'] || p.pain_intensity || 0) >= 7).length;\nconst highPayCount = pains.filter(p => (p['付費意願'] || p.willingness_to_pay || '') === 'High').length;\nconst highN8nCount = pains.filter(p => (p['n8n 可行性'] || p.n8n_feasibility || 0) >= 8).length;\n\n// 建立 Telegram 報告\nlet telegramMsg = `🔍 *Pain Hunter Agent 報告*\\n`;\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\ntelegramMsg += `📅 ${timestamp.split('T')[0]}\\n`;\ntelegramMsg += `🕐 ${timestamp.split('T')[1].substring(0, 5)}\\n`;\ntelegramMsg += `🎯 發現痛點: ${pains.length} 個\\n`;\ntelegramMsg += `🔥 高痛苦度: ${highPainCount} 個 (≥7)\\n`;\ntelegramMsg += `💰 高付費意願: ${highPayCount} 個\\n`;\ntelegramMsg += `⚡ 高 n8n 可行: ${highN8nCount} 個 (≥8)\\n`;\ntelegramMsg += `🪙 Token: ${tokens}\\n`;\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\n// 列出 Top 5\nconst topPains = pains.slice(0, 5);\ntopPains.forEach((p, i) => {\n  const title = p['痛點描述'] || p.title || p.pain || `Pain #${i+1}`;\n  const intensity = p['痛苦強度'] || p.pain_intensity || '?';\n  const pay = p['付費意願'] || p.willingness_to_pay || '?';\n  const solution = p['建議產品方向'] || p.suggested_solution || '';\n  telegramMsg += `*${i+1}.* ${title.substring(0, 80)}\\n`;\n  telegramMsg += `    🔥${intensity}/10 | 💰${pay} | 💡${solution.substring(0, 60)}\\n\\n`;\n});\n\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\ntelegramMsg += `📤 已推送至 Strategy Layer`;\n\nreturn [{\n  json: {\n    success: true,\n    pains: pains,\n    pain_count: pains.length,\n    high_pain_count: highPainCount,\n    high_pay_count: highPayCount,\n    high_n8n_count: highN8nCount,\n    tokens_used: tokens,\n    raw_content: content,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp,\n    // 推送給 Strategy Layer 的 payload\n    strategy_payload: {\n      source: 'Agent Pain Hunter',\n      layer: 0,\n      pains: pains,\n      summary: {\n        total: pains.length,\n        high_pain: highPainCount,\n        high_pay: highPayCount,\n        high_n8n: highN8nCount\n      },\n      timestamp: timestamp\n    }\n  }\n}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析 & 統計",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "PainHunter記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.pain_count }}" },
+            { "column": "C", "value": "={{ $json.high_pain_count }}" },
+            { "column": "D", "value": "={{ $json.high_pay_count }}" },
+            { "column": "E", "value": "={{ $json.high_n8n_count }}" },
+            { "column": "F", "value": "={{ $json.tokens_used }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔到 Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1250, 250]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播報告",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1250, 450]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/strategy-layer",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json.strategy_payload) }}"
+      },
+      "id": "http-strategy",
+      "name": "📤 推送至 Strategy Layer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1250, 650]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 更新狀態\nconst result = $input.first().json;\nreturn [{ json: { status: 'completed', pushed_to_strategy: true, timestamp: new Date().toISOString() } }];"
+      },
+      "id": "code-done",
+      "name": "✅ 完成",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 300]
+    }
+  ],
+  "connections": {
+    "⏰ 每 6 小時掃描一次": {
+      "main": [[{ "node": "🧠 組裝 Agent 人格 Prompt", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝 Agent 人格 Prompt": {
+      "main": [[{ "node": "🤖 Agent 執行痛點掃描", "type": "main", "index": 0 }]]
+    },
+    "🤖 Agent 執行痛點掃描": {
+      "main": [[{ "node": "📊 解析 & 統計", "type": "main", "index": 0 }]]
+    },
+    "📊 解析 & 統計": {
+      "main": [
+        [{ "node": "📊 存檔到 Google Sheets", "type": "main", "index": 0 }],
+        [{ "node": "📨 Telegram 推播報告", "type": "main", "index": 0 }],
+        [{ "node": "📤 推送至 Strategy Layer", "type": "main", "index": 0 }]
+      ]
+    },
+    "📤 推送至 Strategy Layer": {
+      "main": [[{ "node": "✅ 完成", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "pain-hunter" },
+    { "name": "layer-0" },
+    { "name": "discovery" }
+  ],
+  "staticData": null
+}

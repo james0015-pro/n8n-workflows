@@ -1,0 +1,347 @@
+{
+  "name": "🔍 01 - Pain Hunter 痛點獵手",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "⏰ 每天早上 06:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://www.reddit.com/r/SaaS+smallbusiness+productivity+automation+entrepreneur+indiehackers/search.json?q=tool+OR+automate+OR+frustrated+OR+need+OR+looking+for+OR+waste+time&sort=new&restrict_sr=on&limit=50&t=day",
+        "method": "GET",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "http-reddit",
+      "name": "🌐 Reddit 多板搜尋",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.producthunt.com/v2/api/graphql",
+        "method": "POST",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.PRODUCT_HUNT_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"query\":\"{ posts(first:25, order:VOTES, postedAfter:\\\"{{ $today.minus(1,'days').format('yyyy-MM-dd') }}T00:00:00Z\\\") { edges { node { id name tagline description commentsCount votesCount url topics { edges { node { name } } } } } } }\"}"
+      },
+      "id": "http-producthunt",
+      "name": "🌐 Product Hunt",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://hacker-news.firebaseio.com/v0/newstories.json",
+        "method": "GET"
+      },
+      "id": "http-hn-ids",
+      "name": "🌐 Hacker News IDs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🔍 Pain Hunter 核心分析引擎\n// 多來源匯集 → 痛點評分 → Top 20 輸出\n// ==========================================\n\nconst items = $input.all();\nconst allPains = [];\n\n// --- 多語言痛點關鍵詞 ---\nconst painDict = [\n  'frustrated','annoying','waste of time','i wish','any tool',\n  'how do you','looking for','need a','tired of','manual',\n  'automate','help me','too much time','hate','struggle',\n  'pain point','bottleneck','inefficient','repetitive','tedious',\n  '好麻煩','浪費時間','希望有工具','每天都要','重複','手動',\n  '自動化','有沒有app','好累','崩潰','困擾','求助','效率低',\n  '找不到','整理','記不住','有沒有推薦','求工具'\n];\n\n// --- 處理 Reddit ---\nfunction processReddit(data) {\n  const out = [];\n  if (!data?.data?.children) return out;\n  for (const c of data.data.children) {\n    const p = c.data;\n    const txt = ((p.title||'') + ' ' + (p.selftext||'')).toLowerCase();\n    const matched = painDict.filter(k => txt.includes(k.toLowerCase()));\n    if (matched.length && p.score >= 1) {\n      out.push({\n        title: p.title,\n        desc: (p.selftext||'').substring(0, 500),\n        url: 'https://reddit.com' + p.permalink,\n        source: 'Reddit', subreddit: p.subreddit,\n        engagement: p.score + p.num_comments * 2,\n        matched, raw_score: p.score, comments: p.num_comments\n      });\n    }\n  }\n  return out;\n}\n\n// --- 處理 ProductHunt ---\nfunction processPH(data) {\n  const out = [];\n  if (!data?.data?.posts?.edges) return out;\n  for (const e of data.data.posts.edges) {\n    const p = e.node;\n    const topics = p.topics?.edges?.map(t => t.node.name) || [];\n    out.push({\n      title: p.name,\n      desc: (p.tagline||'') + ' | ' + (p.description||'').substring(0,400),\n      url: p.url, source: 'ProductHunt', category: 'market_signal',\n      engagement: p.votesCount + p.commentsCount * 3,\n      matched: p.votesCount > 50 ? ['trending'] : [],\n      raw_score: p.votesCount, comments: p.commentsCount, topics\n    });\n  }\n  return out;\n}\n\n// --- 分類邏輯 ---\nfor (let i = 0; i < items.length; i++) {\n  const d = items[i].json;\n  if (Array.isArray(d) && d.length > 0 && typeof d[0] === 'number') {\n    // HN IDs\n    allPains.push({\n      title: 'Hacker News Top Stories',\n      desc: 'Manual review needed for ' + Math.min(d.length, 20) + ' stories',\n      url: 'https://news.ycombinator.com/newest',\n      source: 'HackerNews', category: 'tech_trend',\n      engagement: d.length, matched: ['top_stories'],\n      raw_score: d.length, comments: 0\n    });\n  } else if (d?.data?.children) {\n    allPains.push(...processReddit(d));\n  } else if (d?.data?.posts?.edges) {\n    allPains.push(...processPH(d));\n  }\n}\n\n// --- 評分引擎 ---\nconst srcW = { Reddit: 1.2, ProductHunt: 0.9, HackerNews: 1.0 };\nfor (const p of allPains) {\n  const kw = p.matched.length * 15;\n  const eg = Math.log(p.engagement + 1) * 5;\n  const sw = srcW[p.source] || 1.0;\n  p.pain_score = Math.round((kw + eg) * sw * 100) / 100;\n  p.analyzed_at = new Date().toISOString();\n}\n\nallPains.sort((a,b) => b.pain_score - a.pain_score);\n\n// 去重\nconst unique = [];\nconst seen = new Set();\nfor (const p of allPains) {\n  const key = p.title.substring(0, 60).toLowerCase().trim();\n  if (!seen.has(key)) { seen.add(key); unique.push(p); if (unique.length >= 20) break; }\n}\n\nreturn unique.map((p,i) => ({\n  json: {\n    rank: i+1, title: p.title, description: p.desc, url: p.url,\n    source: p.source, subreddit: p.subreddit||'', category: p.category||'user_pain',\n    pain_score: p.pain_score, engagement: p.engagement,\n    matched_keywords: p.matched.join(', '), raw_score: p.raw_score,\n    comments: p.comments, topics: (p.topics||[]).join(', '),\n    analyzed_at: p.analyzed_at\n  }\n}));"
+      },
+      "id": "code-analyze",
+      "name": "🧠 AI 痛點分析引擎",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $json.rank }}",
+          "mode": "={{ $json.rank }}"
+        },
+        "sheetName": "每日痛點排行",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.rank }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.title }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.pain_score }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.source }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.matched_keywords }}"
+            },
+            {
+              "column": "F",
+              "value": "={{ $json.url }}"
+            },
+            {
+              "column": "G",
+              "value": "={{ $json.engagement }}"
+            },
+            {
+              "column": "H",
+              "value": "={{ $json.analyzed_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 Google Sheets 存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const top = $input.all().slice(0, 5);\nconst date = new Date().toISOString().split('T')[0];\nlet rpt = `📅 *每日痛點排行榜* — ${date}\\n━━━━━━━━━━━━━━━━━\\n\\n`;\nfor (const it of top) {\n  const p = it.json;\n  rpt += `*#${p.rank}* 🔥 ${p.pain_score}分\\n📌 ${p.title.substring(0,80)}\\n📂 ${p.source}${p.subreddit?' r/'+p.subreddit:''} | 💬${p.comments||0}\\n🏷️ ${(p.matched_keywords||'').substring(0,60)}\\n🔗 ${(p.url||'').substring(0,60)}...\\n\\n`;\n}\nrpt += `━━━━━━━━━━━━━━━━━\\n📊 共分析 ${$input.all().length} 個痛點`;\nreturn [{ json: { report: rpt, top_5: top.map(p=>p.json), total: $input.all().length, generated_at: date } }];"
+      },
+      "id": "code-report",
+      "name": "📝 Telegram 報告生成",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.report }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-notify",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/pain-hunter-report",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-output",
+      "name": "🔗 Webhook (Master 串接入口)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, total:$json.total, top_5:$json.top_5 } }}"
+      },
+      "id": "respond-webhook",
+      "name": "📤 Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1700,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🔍 Pain Hunter 痛點獵手部\\n\\n- ⏰ 每天 06:00 自動爬取\\n- 🌐 Reddit, Product Hunt, Hacker News\\n- 🧠 智慧痛點評分 + 去重\\n- 📊 Google Sheets 存檔\\n- 📨 Telegram 推播 Top 5\\n- 🔗 Webhook 供 Master 串接",
+        "height": 200,
+        "width": 320
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每天早上 06:00": {
+      "main": [
+        [
+          {
+            "node": "🌐 Reddit 多板搜尋",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 Product Hunt",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 Hacker News IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Reddit 多板搜尋": {
+      "main": [
+        [
+          {
+            "node": "🧠 AI 痛點分析引擎",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 Product Hunt": {
+      "main": [
+        [
+          {
+            "node": "🧠 AI 痛點分析引擎",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🌐 Hacker News IDs": {
+      "main": [
+        [
+          {
+            "node": "🧠 AI 痛點分析引擎",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "🧠 AI 痛點分析引擎": {
+      "main": [
+        [
+          {
+            "node": "📊 Google Sheets 存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 Telegram 報告生成",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Google Sheets 存檔": {
+      "main": [
+        [
+          {
+            "node": "🔗 Webhook (Master 串接入口)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 Telegram 報告生成": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔗 Webhook (Master 串接入口)": {
+      "main": [
+        [
+          {
+            "node": "📤 Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "pain-hunter"
+    }
+  ],
+  "staticData": null
+}

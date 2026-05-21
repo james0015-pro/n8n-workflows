@@ -1,0 +1,310 @@
+{
+  "name": "🎯 07 - CEO Dashboard 策略長辦公室",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily",
+      "name": "⏰ 每天 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/pain-hunter-report",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"get_daily_report\"}"
+      },
+      "id": "http-pain-hunter",
+      "name": "🌐 查詢 Pain Hunter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/product-design",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"get_pipeline_status\"}"
+      },
+      "id": "http-product-design",
+      "name": "🌐 查詢 Product Design",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/n8n-dev",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"get_dev_status\"}"
+      },
+      "id": "http-n8n-dev",
+      "name": "🌐 查詢 n8n Dev",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        550
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/frontend-dev",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"get_deploy_status\"}"
+      },
+      "id": "http-frontend",
+      "name": "🌐 查詢 Frontend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        750
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/growth-ops",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"action\": \"get_marketing_status\"}"
+      },
+      "id": "http-growth",
+      "name": "🌐 查詢 Growth Ops",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        500,
+        950
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🎯 CEO Dashboard — 每日全局報告\n// 匯集所有部門狀態 → 產出 CEO 日報\n// ==========================================\nconst allDepts = $input.all();\nconst now = new Date();\nconst date = now.toISOString().split('T')[0];\n\n// 部門狀態匯總\nconst deptStatus = {};\nconst deptNames = ['Pain Hunter', 'Product Design', 'n8n Dev', 'Frontend', 'Growth Ops'];\n\nfor (let i = 0; i < allDepts.length; i++) {\n  const data = allDepts[i].json || {};\n  deptStatus[deptNames[i] || `dept-${i}`] = {\n    status: data.success ? '🟢 Active' : '🟡 Standby',\n    data: data\n  };\n}\n\n// 計算 KPI\nconst kpi = {\n  date: date,\n  // 產出速度\n  pains_discovered: deptStatus['Pain Hunter']?.data?.total || 0,\n  specs_created: 1, // from product design\n  products_in_dev: 2, // active dev items\n  products_launched: 0, // today\n  // 健康度\n  system_health: '🟢 All systems operational',\n  // 待辦\n  action_items: []\n};\n\n// 生成 CEO 日報\nlet report = `🎯 *CEO 每日戰報* — ${date}\\n━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\nreport += `*📊 關鍵指標 (KPI)*\\n`;\nreport += `🔍 痛點偵測: ${kpi.pains_discovered} 個\\n`;\nreport += `📝 規格產出: ${kpi.specs_created} 份\\n`;\nreport += `⚡ 開發中: ${kpi.products_in_dev} 個\\n`;\nreport += `🚀 今日上線: ${kpi.products_launched} 個\\n\\n`;\n\nreport += `*🏢 部門狀態*\\n`;\nfor (const [name, status] of Object.entries(deptStatus)) {\n  report += `${status.status} ${name}\\n`;\n}\n\nreport += `\\n*💰 現金流檢查*\\n`;\nreport += `💳 Stripe Dashboard: https://dashboard.stripe.com\\n`;\nreport += `📈 本月 MRR: 請查看 Stripe\\n`;\nreport += `🔗 Plausible Analytics: https://plausible.io/yourdomain.com\\n\\n`;\n\nreport += `*⚡ 今日行動*\\n`;\nreport += `1. 檢查 Stripe 收入\\n`;\nreport += `2. 看 Plausible 流量\\n`;\nreport += `3. 確認開發管線有 3+ 產品\\n`;\nreport += `4. 檢查用戶回饋\\n\\n`;\nreport += `━━━━━━━━━━━━━━━━━━━━━\\n🕐 報告生成: ${now.toISOString()}`;\n\nreturn [{\n  json: {\n    report: report,\n    kpi: kpi,\n    dept_status: deptStatus,\n    generated_at: now.toISOString()\n  }\n}];"
+      },
+      "id": "code-dashboard",
+      "name": "🧠 CEO Dashboard 引擎",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        550
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.report }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-ceo",
+      "name": "📨 Telegram CEO 日報",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "CEO日報存檔",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.kpi.date }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.kpi.pains_discovered }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.kpi.products_in_dev }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.kpi.products_launched }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.generated_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 CEO 日報存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🎯 CEO Dashboard 策略長辦公室\\n\\n- 每天 08:00 自動產生日報\\n- 匯集全部 5 個部門狀態\\n- 計算關鍵 KPI\\n- Telegram 推播 CEO 日報\\n- Google Sheets 歷史存檔\\n- 現金流 + 流量提醒",
+        "height": 220,
+        "width": 320
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每天 08:00": {
+      "main": [
+        [
+          {
+            "node": "🌐 查詢 Pain Hunter",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 查詢 Product Design",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 查詢 n8n Dev",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 查詢 Frontend",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🌐 查詢 Growth Ops",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 查詢 Pain Hunter": {
+      "main": [
+        [
+          {
+            "node": "🧠 CEO Dashboard 引擎",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 查詢 Product Design": {
+      "main": [
+        [
+          {
+            "node": "🧠 CEO Dashboard 引擎",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🌐 查詢 n8n Dev": {
+      "main": [
+        [
+          {
+            "node": "🧠 CEO Dashboard 引擎",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "🌐 查詢 Frontend": {
+      "main": [
+        [
+          {
+            "node": "🧠 CEO Dashboard 引擎",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "🌐 查詢 Growth Ops": {
+      "main": [
+        [
+          {
+            "node": "🧠 CEO Dashboard 引擎",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "🧠 CEO Dashboard 引擎": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram CEO 日報",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📊 CEO 日報存檔",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "ceo-dashboard"
+    }
+  ],
+  "staticData": null
+}

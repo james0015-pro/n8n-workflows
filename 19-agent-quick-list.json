@@ -1,0 +1,125 @@
+{
+  "name": "📋 19 - Agent Quick List 快速查詢",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "webhook/agent-list",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 查詢所有 Agent",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "sheetName": "Agent目錄",
+        "options": {}
+      },
+      "id": "google-sheets-read",
+      "name": "📊 讀取 Agent 目錄",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const agents = $input.all();\nconst category = ($input.first().json.query || {}).category || '';\n\nlet catalog = agents.map(a => ({\n  id: a.json['Agent ID'] || '',\n  name: a.json['名稱'] || '',\n  category: a.json['部門'] || '',\n  description: (a.json['描述'] || '').substring(0, 150)\n}));\n\nif (category) catalog = catalog.filter(a => a.category.includes(category));\n\n// 按部門分組\nconst byCategory = {};\nfor (const a of catalog) {\n  if (!byCategory[a.category]) byCategory[a.category] = [];\n  byCategory[a.category].push(a);\n}\n\nlet text = `📋 *Agent 目錄 — ${catalog.length} 位專家*\\n━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\nfor (const [cat, members] of Object.entries(byCategory)) {\n  text += `*${cat}* (${members.length})\\n`;\n  for (const m of members.slice(0, 5)) text += `  👤 ${m.name}\\n`;\n  if (members.length > 5) text += `  ...還有 ${members.length-5} 位\\n`;\n  text += '\\n';\n}\n\ntext += `━━━━━━━━━━━━━━━━━━━━━\\n💡 使用方式: POST /webhook/agent-nexus\\n{\\\"agents\\\":[\\\"Agent名稱\\\"],\\\"task\\\":\\\"任務描述\\\"}`;\n\nreturn [{ json: { catalog, telegram_msg: text, total: catalog.length } }];"
+      },
+      "id": "code-format",
+      "name": "📝 格式化目錄",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, total:$json.total, agents:$json.catalog } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 📋 Agent Quick List\\n\\n快速列出所有可用的 AI Agent。\\n\\nGET /webhook/agent-list\\n\\n回傳依部門分類的完整 Agent 名單。",
+        "height": 160,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 查詢所有 Agent": {
+      "main": [
+        [
+          {
+            "node": "📊 讀取 Agent 目錄",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 讀取 Agent 目錄": {
+      "main": [
+        [
+          {
+            "node": "📝 格式化目錄",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 格式化目錄": {
+      "main": [
+        [
+          {
+            "node": "📤 Webhook 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "agent-list"
+    },
+    {
+      "name": "catalog"
+    }
+  ],
+  "staticData": null
+}

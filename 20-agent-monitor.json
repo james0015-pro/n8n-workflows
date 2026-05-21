@@ -1,0 +1,148 @@
+{
+  "name": "📡 20 - AGENT MONITOR 監控警報",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutes": 5
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每5分鐘檢查",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT MONITOR =====\n// Layer 4：24/7 健康監控 + 異常警報\n\nconst ts = new Date().toISOString();\nconst base = 'https://n8n.yourdomain.com/webhook/';\n\nconst targets = [\n  { name:'01 Pain Hunter', url:base+'pain-hunter', critical:true },\n  { name:'02 Strategy Layer', url:base+'strategy-layer', critical:true },\n  { name:'03 N8N Builder', url:base+'n8n-builder', critical:true },\n  { name:'08 Master Pipeline', url:base+'master-pipeline', critical:true },\n  { name:'11 Content Factory', url:base+'content-factory', critical:false },\n  { name:'12 Lead Machine', url:base+'lead-machine', critical:false },\n  { name:'18 Agent Nexus V2', url:base+'agent-nexus-v2', critical:true },\n  { name:'21 Customer Support', url:base+'customer-support', critical:true }\n];\n\nreturn targets.map(t => ({ json: { name:t.name, url:t.url, critical:t.critical, check_time:ts }}));"
+      },
+      "id": "code-targets",
+      "name": "🎯 監控目標",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "http-check",
+      "name": "🌐 健康檢查",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const all = $input.all();\nconst ts = new Date().toISOString();\nconst results = all.map(c => {\n  const d = c.json;\n  const ok = d.statusCode >= 200 && d.statusCode < 500;\n  return { name:d.name, healthy:ok, critical:d.critical, status:d.statusCode };\n});\n\nconst total = results.length;\nconst healthy = results.filter(r=>r.healthy).length;\nconst down = total - healthy;\nconst criticalDown = results.filter(r=>r.critical && !r.healthy);\nconst overall = down===0?'✅ ALL HEALTHY':criticalDown.length>0?'🚨 CRITICAL':'⚠️ DEGRADED';\n\nlet msg = '';\nif (down > 0) {\n  msg = `${overall}\\n━━━━━━━━━━━\\n📅 ${ts.split('T')[0]} ${ts.split('T')[1].substring(0,5)}\\n❤️ ${healthy}/${total}\\n💔 ${down} 異常\\n━━━━━━━━━━━\\n${results.filter(r=>!r.healthy).map(r=>`${r.critical?'🚨':'⚠️'} ${r.name}: HTTP ${r.status}`).join('\\n')}`;\n  if (criticalDown.length) msg += `\\n\\n🚨 *${criticalDown.length} 個關鍵服務掛了！*`;\n}\n\nreturn [{ json: { success:down===0, overall, total, healthy, unhealthy:down, critical_down:criticalDown.length, results, needs_alert:down>0, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-analyze",
+      "name": "📊 分析狀態",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 警報",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每5分鐘檢查": {
+      "main": [
+        [
+          {
+            "node": "🎯 監控目標",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎯 監控目標": {
+      "main": [
+        [
+          {
+            "node": "🌐 健康檢查",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 健康檢查": {
+      "main": [
+        [
+          {
+            "node": "📊 分析狀態",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 分析狀態": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 警報",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "monitor"
+    },
+    {
+      "name": "layer-4"
+    },
+    {
+      "name": "alerting"
+    }
+  ],
+  "staticData": null
+}

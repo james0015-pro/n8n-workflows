@@ -1,0 +1,177 @@
+{
+  "name": "🏷️ 10 - AGENT IDEA CLASSIFIER 分類矩陣",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/idea-classifier",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收點子",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT IDEA CLASSIFIER =====\n// Layer 0：點子分類器 Agent — 評分 + 排序 + 決策\n\nconst body = $input.first().json.body || $input.first().json;\nconst ideas = body.ideas || [];\nconst ts = new Date().toISOString();\nif (!ideas.length) return [{ json: { error:'no ideas', status:'skipped' }}];\n\nconst agentPersonality = `你是 **點子分類師 Agent (Idea Classifier)**，一位嚴格的產品評估專家。\n你收到一批點子，需要逐一評分並做出開發決策。\n\n## 評分維度（每個 0-100）\n1. 痛點強度 (pain_intensity, 權重 40%)\n2. n8n 可行性 (n8n_feasibility, 權重 30%)\n3. 商業潛力 (business_potential, 權重 30%)\n\n## 決策門檻\n- 總分 ≥ 80：✅ 立即開發\n- 60-79：🟡 列入候選\n- 40-59：🔵 觀察追蹤\n- < 40：⚪ 暫緩\n\n## 輸出\n排序後的 JSON 陣列，每個點子加上評分和決策`;\n\nconst userPrompt = `請分類以下點子：\\n${JSON.stringify(ideas)}\\n\\n輸出 JSON 陣列（依總分排序）。`;\n\nreturn [{ json: { agent_name:'Idea Classifier', agent_layer:0, agent_personality:agentPersonality, agent_task:userPrompt, model:'gpt-4o-mini', temperature:0.3, max_tokens:4000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Classifier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.3,\"max_tokens\":4000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 分類評分",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst c = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\n\nlet classified = [];\ntry { const m = c.match(/\\[[\\s\\S]*\\]/); if(m) classified = JSON.parse(m[0]); } catch(e) {}\n\nconst go = classified.filter(x => (x.decision||x['決策']||'').includes('✅') || (x.total_score||x['總分']||0) >= 80).length;\nconst maybe = classified.filter(x => (x.decision||x['決策']||'').includes('🟡')).length;\nconst msg = `🏷️ *Idea Classifier*\\n━━━━━━━━━━━\\n📊 ${classified.length} 點子\\n✅ ${go} 立即 | 🟡 ${maybe} 候選\\n🪙 ${tokens} tokens\\n━━━━━━━━━━━\\n📤 已推送至 Strategy Layer`;\n\nreturn [{ json: { success:true, classified, go_count:go, maybe_count:maybe, tokens_used:tokens, telegram_msg:msg, strategy_payload:{source:'Classifier', classified, timestamp:ts}, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析分類",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/strategy-layer",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json.strategy_payload) }}"
+      },
+      "id": "http-strategy",
+      "name": "📤 推送 Strategy Layer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收點子": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 Classifier": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 分類評分",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 分類評分": {
+      "main": [
+        [
+          {
+            "node": "📊 解析分類",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 解析分類": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 推送 Strategy Layer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "classifier"
+    },
+    {
+      "name": "layer-0"
+    }
+  ],
+  "staticData": null
+}

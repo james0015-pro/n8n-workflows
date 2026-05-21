@@ -1,0 +1,239 @@
+{
+  "name": "📄 13 - AI Proposal Generator 提案生成器",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/proposal-generator",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 輸入客戶資料",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst client = {\n  company_name: body.company_name || '', contact_name: body.contact_name || '',\n  industry: body.industry || '', pain_points: body.pain_points || '',\n  budget: body.budget || '', timeline: body.timeline || '',\n  competitors: body.competitors || '', website: body.website || '',\n  service_type: body.service_type || 'AI Automation'\n};\nif (!client.company_name) throw new Error('請至少提供公司名稱');\nconst prompt = `You are a senior automation consultant. Create a professional proposal for ${client.company_name}.\n\nCLIENT INFO:\n- Company: ${client.company_name}\n- Contact: ${client.contact_name}\n- Industry: ${client.industry}\n- Pain Points: ${client.pain_points}\n- Budget Range: ${client.budget}\n- Timeline: ${client.timeline}\n- Service: ${client.service_type}\n\nGenerate a complete proposal as JSON:\n{\n  \"proposal_title\": \"Compelling title\",\n  \"executive_summary\": \"3-sentence summary showing you understand their business\",\n  \"problem_analysis\": \"Detailed analysis of their current challenges\",\n  \"proposed_solution\": {\n    \"overview\": \"How your AI automation solves their problem\",\n    \"key_features\": [\"Feature 1\", \"Feature 2\", \"Feature 3\", \"Feature 4\", \"Feature 5\"],\n    \"tech_stack\": [\"n8n\", \"OpenAI API\", \"...\"],\n    \"implementation_phases\": [{\"phase\": 1, \"name\": \"Phase 1\", \"duration\": \"2 weeks\", \"deliverables\": [\"...\"]}]\n  },\n  \"pricing\": {\n    \"option_a\": {\"name\": \"Basic\", \"price\": \"$2,500\", \"features\": [\"...\"]},\n    \"option_b\": {\"name\": \"Professional\", \"price\": \"$5,000\", \"features\": [\"...\"], \"recommended\": true},\n    \"option_c\": {\"name\": \"Enterprise\", \"price\": \"$10,000\", \"features\": [\"...\"]}\n  },\n  \"roi_analysis\": {\"time_saved_monthly\": \"40 hours\", \"cost_saved_monthly\": \"$3,000\", \"payback_period\": \"2 months\"},\n  \"next_steps\": \"Clear call to action\",\n  \"faq\": [{\"question\": \"...\", \"answer\": \"...\"}]\n}\nReturn ONLY valid JSON.`;\nreturn [{ json: { prompt, client } }];"
+      },
+      "id": "code-prompt",
+      "name": "✍️ 生成提案 Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\"role\": \"user\", \"content\": \"{{ $json.prompt }}\"}],\n  \"temperature\": 0.6,\n  \"response_format\": {\"type\": \"json_object\"},\n  \"max_tokens\": 4000\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 AI 生成完整提案",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst raw = ai.choices?.[0]?.message?.content || '{}';\nlet proposal;\ntry { proposal = JSON.parse(raw); } catch(e) { try { proposal = JSON.parse(raw.replace(/```json\\n?/g,'').replace(/```\\n?/g,'').trim()); } catch(e2) { proposal = {error:'parse_failed'}; } }\nconst clientInfo = $input.all()[1]?.json?.client || {};\nproposal.proposal_id = 'PROP-' + Date.now().toString(36).toUpperCase();\nproposal.client = clientInfo;\nproposal.created_at = new Date().toISOString();\n\nlet tg = `📄 *AI 提案生成完成*\\n━━━━━━━━━━━━━━━━━━━━━\\n🆔 ${proposal.proposal_id}\\n🏢 ${clientInfo.company_name || ''}\\n📌 ${proposal.proposal_title || ''}\\n\\n💰 *定價方案*\\n`;\nconst pricing = proposal.pricing || {};\nfor (const [k, v] of Object.entries(pricing)) {\n  if (typeof v === 'object' && v.price) tg += `${v.recommended?'⭐ ':''}${v.name}: ${v.price}\\n`;\n}\ntg += `\\n📈 *ROI*\\n節省: ${proposal.roi_analysis?.time_saved_monthly || 'N/A'}\\n回收: ${proposal.roi_analysis?.payback_period || 'N/A'}`;\n\nreturn [{ json: { proposal, telegram_msg: tg } }];"
+      },
+      "id": "code-parse",
+      "name": "📦 解析 + Telegram 摘要",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "提案記錄",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.proposal.proposal_id }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.proposal.client.company_name }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.proposal.proposal_title }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.proposal.pricing.option_b.price }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.proposal.created_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 提案記錄存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, proposal_id:$json.proposal.proposal_id, proposal:$json.proposal } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 輸出",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 📄 AI Proposal Generator\\n\\n## 一鍵生成客製化提案\\n- 輸入客戶資訊 → 完整提案\\n- 3 種定價方案\\n- ROI 試算\\n- 實作階段規劃\\n- FAQ 自動生成\\n\\n## 定價\\n- 建置費 $1,500\\n- 按提案數計費 $50/份",
+        "height": 260,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 產品說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 輸入客戶資料": {
+      "main": [
+        [
+          {
+            "node": "✍️ 生成提案 Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✍️ 生成提案 Prompt": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI 生成完整提案",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI 生成完整提案": {
+      "main": [
+        [
+          {
+            "node": "📦 解析 + Telegram 摘要",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 解析 + Telegram 摘要": {
+      "main": [
+        [
+          {
+            "node": "📊 提案記錄存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 提案記錄存檔": {
+      "main": [
+        [
+          {
+            "node": "📤 Webhook 輸出",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "product"
+    },
+    {
+      "name": "proposal"
+    },
+    {
+      "name": "sellable"
+    }
+  ],
+  "staticData": null
+}

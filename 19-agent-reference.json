@@ -1,0 +1,109 @@
+{
+  "name": "📚 19 - AGENT REFERENCE 智能體目錄",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "webhook/agent-list",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 查詢 Agent 目錄",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT REFERENCE =====\n// 28 個 AI Agent 完整目錄\n\nconst agents = [\n  { id:\"01\", name:\"痛點獵手 Pain Hunter\", layer:0, trigger:\"每6小時 / webhook\", desc:\"掃描 Reddit/HN/PH/Twitter 找用戶痛點\" },\n  { id:\"02\", name:\"產品策略師 Product Strategist\", layer:1, trigger:\"webhook (from 01)\", desc:\"4-Agent協作：CEO+產品+定價+變現策略\" },\n  { id:\"03\", name:\"n8n 開發者 Builder\", layer:2, trigger:\"webhook (from 02)\", desc:\"根據 PRD 自動生成 n8n workflow JSON\" },\n  { id:\"04\", name:\"前端開發者 Frontend Builder\", layer:2, trigger:\"webhook\", desc:\"一鍵生成 Landing Page HTML\" },\n  { id:\"05\", name:\"增長營運 Growth Ops\", layer:3, trigger:\"每日\", desc:\"生成行銷素材、社群貼文、增長實驗\" },\n  { id:\"06\", name:\"品質維運 QA Ops\", layer:4, trigger:\"webhook\", desc:\"自動化測試、品質檢查報告\" },\n  { id:\"07\", name:\"CEO 策略長 CEO Dashboard\", layer:\"1+4\", trigger:\"每日 18:00\", desc:\"每日全局報告 + 策略建議\" },\n  { id:\"08\", name:\"總管線 Master Pipeline\", layer:\"all\", trigger:\"每日 05:30\", desc:\"串聯全部 Agent 的總管線\" },\n  { id:\"09\", name:\"點子工廠 Idea Factory\", layer:0, trigger:\"webhook\", desc:\"創意發想，生成10個產品點子\" },\n  { id:\"10\", name:\"分類矩陣 Idea Classifier\", layer:0, trigger:\"webhook\", desc:\"評分+排序+決策（✅🟡🔵⚪）\" },\n  { id:\"11\", name:\"內容工廠 Content Factory\", layer:2, trigger:\"webhook (YouTube URL)\", desc:\"Nick系統：1影片→5種格式\" },\n  { id:\"12\", name:\"獲客機器 Lead Machine\", layer:3, trigger:\"每12小時\", desc:\"掃描潛在客戶+評分+分類\" },\n  { id:\"13\", name:\"提案寫手 Proposal Agent\", layer:2, trigger:\"webhook\", desc:\"Nick系統：7段專業提案+3tier定價\" },\n  { id:\"14\", name:\"網站生成 Website Builder\", layer:2, trigger:\"webhook\", desc:\"一鍵生成完整產品網站HTML\" },\n  { id:\"15\", name:\"趨勢偵測 YouTube Trend\", layer:0, trigger:\"每12小時\", desc:\"Nick系統：掃描YT趨勢+自動化機會\" },\n  { id:\"16\", name:\"LinkedIn 開發 Outreach\", layer:3, trigger:\"webhook (from 12)\", desc:\"Nick系統：個人化觸達訊息\" },\n  { id:\"17\", name:\"深度研究 Deep Icebreaker\", layer:3, trigger:\"webhook\", desc:\"Nick系統：客戶深度背景調查\" },\n  { id:\"18\", name:\"指揮中心 Agent Nexus V2\", layer:4, trigger:\"webhook (自然語言)\", desc:\"一句話自動調度所有Agent\" },\n  { id:\"19\", name:\"智能體目錄 Reference\", layer:\"all\", trigger:\"webhook\", desc:\"本目錄\" },\n  { id:\"20\", name:\"監控警報 Monitor Agent\", layer:4, trigger:\"每5分鐘\", desc:\"24/7健康監控+異常警報\" },\n  { id:\"21\", name:\"客服支援 Support Agent\", layer:3, trigger:\"webhook\", desc:\"24/7自動客服+情緒偵測+真人轉接\" },\n  { id:\"22\", name:\"數據分析 Analytics Agent\", layer:3, trigger:\"每日\", desc:\"營收/轉換率/LTV/CAC 數據分析\" },\n  { id:\"23\", name:\"SEO 優化 SEO Agent\", layer:3, trigger:\"每週\", desc:\"關鍵字研究+SEO建議\" },\n  { id:\"24\", name:\"Email 行銷 Email Agent\", layer:3, trigger:\"排程\", desc:\"自動化 Email campaign\" },\n  { id:\"25\", name:\"社群排程 Social Scheduler\", layer:3, trigger:\"每日\", desc:\"自動排程發布社群貼文\" },\n  { id:\"26\", name:\"競爭情報 Competitive Intel\", layer:0, trigger:\"每日\", desc:\"監控競爭對手動態\" },\n  { id:\"27\", name:\"客戶成功 CS Agent\", layer:3, trigger:\"webhook\", desc:\"Onboarding+ retention 自動化\" },\n  { id:\"28\", name:\"知識庫 Knowledge Base\", layer:\"all\", trigger:\"webhook\", desc:\"自動生成+維護產品文件\" }\n];\n\nconst total = agents.length;\nconst byLayer = {};\nagents.forEach(a => {\n  const l = String(a.layer);\n  if (!byLayer[l]) byLayer[l] = [];\n  byLayer[l].push(a.name);\n});\n\nconst msg = `📚 *Agent 目錄 (${total} Agents)*\\n━━━━━━━━━━━\\n🔵 Layer 0 發現: ${(byLayer['0']||[]).length} agents\\n🟢 Layer 1 策略: ${(byLayer['1']||[]).length} agents\\n🟡 Layer 2 執行: ${(byLayer['2']||[]).length} agents\\n🔴 Layer 3 營運: ${(byLayer['3']||[]).length} agents\\n🟣 Layer 4 指揮: ${(byLayer['4']||[]).length} agents\\n━━━━━━━━━━━\\n使用 /agents 查看完整名單`;\n\nreturn [{ json: { success:true, agents, total, by_layer:byLayer, telegram_msg:msg, timestamp:new Date().toISOString() }}];"
+      },
+      "id": "code-list",
+      "name": "📚 Agent 目錄",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:true,total:$json.total,agents:$json.agents} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        750,
+        500
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 查詢 Agent 目錄": {
+      "main": [
+        [
+          {
+            "node": "📚 Agent 目錄",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📚 Agent 目錄": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "reference"
+    },
+    {
+      "name": "catalog"
+    }
+  ],
+  "staticData": null
+}

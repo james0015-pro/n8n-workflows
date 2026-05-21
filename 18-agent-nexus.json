@@ -1,0 +1,385 @@
+{
+  "name": "🌐 18 - AGENT NEXUS 智能體指揮中心",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/agent-nexus",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-in",
+      "name": "🔗 呼叫 Agent Nexus",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🧠 Agent Nexus — 解析使用者指令\n// 輸入格式:\n// {\n//   \"agents\": [\"前端开发者\", \"后端架构师\"],\n//   \"task\": \"建立一個電商網站\",\n//   \"context\": \"使用 React + Node.js\"\n// }\n// ==========================================\n\nconst body = $input.first().json.body || $input.first().json;\nconst rawInput = body.message || body.text || body.query || '';\nlet agentNames = body.agents || [];\nlet task = body.task || body.mission || '';\nlet context = body.context || body.background || '';\n\n// 如果是自然語言輸入，嘗試解析\nif (!agentNames.length && rawInput) {\n  // 嘗試從訊息中提取可能的 agent 名稱\n  const msg = rawInput;\n  task = msg;\n  \n  // 檢查是否包含已知的 agent 名稱關鍵字\n  const nameHints = [\n    { keywords: ['前端','frontend','UI','React','Vue'], agent: '前端开发者' },\n    { keywords: ['後端','backend','API','架構','架構師'], agent: '后端架构师' },\n    { keywords: ['全端','fullstack','全棧'], agent: '高级开发者' },\n    { keywords: ['設計','UI','設計師'], agent: 'UI 设计师' },\n    { keywords: ['測試','QA','測試員'], agent: 'API 测试员' },\n    { keywords: ['資安','安全','security'], agent: '安全工程师' },\n    { keywords: ['DevOps','部署','CI/CD'], agent: 'DevOps 自动化师' },\n    { keywords: ['資料庫','database','SQL'], agent: '数据库优化师' },\n    { keywords: ['行銷','marketing','SEO'], agent: 'SEO专家' },\n    { keywords: ['提案','proposal'], agent: '投标策略师' },\n    { keywords: ['產品','product','PM'], agent: '产品经理' },\n    { keywords: ['code review','審查'], agent: '代码审查员' },\n    { keywords: ['數據','data','分析'], agent: '数据工程师' },\n    { keywords: ['手機','mobile','app'], agent: '移动应用开发者' },\n    { keywords: ['區塊鏈','solidity','合約'], agent: 'Solidity 智能合约工程师' },\n  ];\n  \n  for (const hint of nameHints) {\n    if (hint.keywords.some(k => msg.toLowerCase().includes(k.toLowerCase()))) {\n      if (!agentNames.includes(hint.agent)) agentNames.push(hint.agent);\n    }\n  }\n}\n\nif (!agentNames.length) {\n  return [{ json: { error: '請指定要啟動的 Agent 名稱，例如：前端开发者、后端架构师', hint: '可用指令: /agents 查看完整名單', status: 'no_agents_specified' } }];\n}\n\nreturn [{ json: { agentNames, task, context, timestamp: new Date().toISOString() } }];"
+      },
+      "id": "code-parse",
+      "name": "🧠 解析使用者指令",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true
+          },
+          "conditions": [
+            {
+              "id": "has-error",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-error",
+      "name": "⚠️ 檢查錯誤",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        750,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 錯誤：回傳提示\nconst err = $input.first().json;\nreturn [{ json: { reply: err.error + '\\n' + (err.hint || ''), status: err.status } }];"
+      },
+      "id": "code-error-response",
+      "name": "❌ 錯誤回覆",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 將 agent 名稱轉成查詢參數\n// ==========================================\nconst req = $input.first().json;\nconst names = req.agentNames;\n\nreturn names.map((name, i) => ({\n  json: {\n    search_name: name.trim(),\n    index: i,\n    task: req.task,\n    context: req.context,\n    total_agents: names.length\n  }\n}));"
+      },
+      "id": "code-prep-lookup",
+      "name": "📋 準備 Agent 查詢",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "lookup",
+        "sheetName": "Agent目錄",
+        "lookupColumn": "B",
+        "lookupValue": "={{ $json.search_name }}",
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "id": "google-sheets-lookup",
+      "name": "📊 Google Sheets 查詢 Agent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🧬 Agent Nexus — 核心組裝引擎\n// 將查到的 Agent Prompt 組合成多智能體系統\n// ==========================================\n\nconst allLookups = $input.all();\nconst agents = [];\nconst notFound = [];\n\n// 取得原始請求資料\nconst taskData = allLookups[0]?.json || {};\nconst task = taskData.task || '請協助完成以下任務';\nconst context = taskData.context || '';\n\nfor (let i = 0; i < allLookups.length; i++) {\n  const lookup = allLookups[i].json;\n  const agentId = lookup['Agent ID'] || lookup.agent_id || '';\n  const agentName = lookup['名稱'] || lookup.name || lookup.search_name || 'Unknown';\n  const agentBody = lookup['完整 System Prompt'] || lookup.body || '';\n  const agentCategory = lookup['部門'] || lookup.category || '';\n  const agentDesc = lookup['描述'] || lookup.description || '';\n  \n  if (!agentBody || agentBody.length < 100) {\n    notFound.push(agentName);\n  } else {\n    agents.push({\n      name: agentName,\n      id: agentId,\n      category: agentCategory,\n      description: agentDesc,\n      systemPrompt: agentBody,\n      promptLength: agentBody.length\n    });\n  }\n}\n\nif (agents.length === 0) {\n  return [{\n    json: {\n      error: '找不到指定的 Agent',\n      not_found: notFound,\n      suggestion: '請確認 Agent 名稱是否正確。可用 /agents 查看完整名單'\n    }\n  }];\n}\n\n// ==========================================\n// 組裝多智能體 System Prompt\n// ==========================================\nlet masterPrompt = `你現在是一個多智能體協作系統。以下 ${agents.length} 位專家 Agent 已經被啟動，他們將共同完成任務。\\n\\n`;\nmasterPrompt += `## 🎯 任務\\n${task}\\n`;\nif (context) masterPrompt += `\\n## 📋 背景資料\\n${context}\\n`;\n\nmasterPrompt += `\\n## 👥 已啟動的專家團隊\\n\\n`;\n\nfor (let i = 0; i < agents.length; i++) {\n  const a = agents[i];\n  masterPrompt += `### Agent ${i+1}: ${a.name} (${a.category})\\n`;\n  masterPrompt += `**角色描述**: ${a.description}\\n\\n`;\n  masterPrompt += `**完整人格與工作流程**:\\n\\n${a.systemPrompt}\\n\\n`;\n  masterPrompt += `---\\n\\n`;\n}\n\nmasterPrompt += `## ⚡ 協作規則\\n`;\nmasterPrompt += `1. 你需要同時扮演以上 ${agents.length} 位 Agent 的角色\\n`;\nmasterPrompt += `2. 每位 Agent 按照自己的專業領域和人格回應\\n`;\nmasterPrompt += `3. Agent 之間可以互相溝通、提問、建議\\n`;\nmasterPrompt += `4. 最終輸出應該包含每位 Agent 的貢獻\\n`;\nmasterPrompt += `5. 以繁體中文為主要語言（除非 Agent 指定其他語言）\\n\\n`;\nmasterPrompt += `## 🚀 請開始協作完成任務：${task}`;\n\nreturn [{\n  json: {\n    masterPrompt: masterPrompt,\n    agents: agents.map(a => ({ name: a.name, category: a.category, promptLength: a.promptLength })),\n    task: task,\n    context: context,\n    agentCount: agents.length,\n    notFound: notFound,\n    promptTotalLength: masterPrompt.length\n  }\n}];"
+      },
+      "id": "code-assemble",
+      "name": "🧬 組合多智能體 Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"{{ $json.masterPrompt }}\"},\n    {\"role\": \"user\", \"content\": \"請開始執行任務：{{ $json.task }}\"}\n  ],\n  \"temperature\": 0.7,\n  \"max_tokens\": 4000\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 多智能體協作執行",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1750,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📤 輸出結果\n// ==========================================\nconst ai = $input.first().json;\nconst reply = ai.choices?.[0]?.message?.content || 'Agent Nexus 執行中...';\nconst assembleData = $input.all()[1]?.json || {};\nconst agents = assembleData.agents || [];\nconst tokens = ai.usage?.total_tokens || 0;\n\nconst agentList = agents.map(a => `👤 ${a.name} (${a.category})`).join('\\n');\n\nreturn [{\n  json: {\n    success: true,\n    reply: reply,\n    agents_activated: agents.map(a => a.name),\n    agent_count: agents.length,\n    tokens_used: tokens,\n    task: assembleData.task,\n    timestamp: new Date().toISOString(),\n    summary_header: `🌐 *Agent Nexus 執行完成*\\n━━━━━━━━━━━━━━━━━━━━━\\n📋 任務: ${(assembleData.task||'').substring(0, 80)}\\n👥 啟動 Agent: ${agents.length} 位\\n${agentList}\\n🪙 Token: ${tokens}\\n\\n📄 *執行結果:*\\n${reply.substring(0, 3000)}`\n  }\n}];"
+      },
+      "id": "code-result",
+      "name": "📤 輸出結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "Agent調用記錄",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.agents_activated.join(', ') }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.agent_count }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.tokens_used }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.task }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets-log",
+      "name": "📊 Agent 調用記錄",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, reply:$json.reply, agents:$json.agents_activated, tokens:$json.tokens_used } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2250,
+        550
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.summary_header }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2250,
+        750
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🌐 AGENT NEXUS 智能體指揮中心\\n\\n## 功能\\n- 一鍵啟動任何 Agent\\n- 支援同時啟動多位 Agent\\n- 自動從 Google Sheets 載入完整人格\\n- 多智能體協作執行任務\\n- 記錄所有調用歷史\\n\\n## 使用方式\\nPOST /webhook/agent-nexus\\n{\\n  \\\"agents\\\": [\\\"前端开发者\\\", \\\"后端架构师\\\"],\\n  \\\"task\\\": \\\"建立一個電商網站\\\",\\n  \\\"context\\\": \\\"使用 React + Node.js\\\"\\n}\\n\\n## 自然語言模式\\n直接說：\\\"幫我用前端開發者和後端架構師建立一個網站\\\"\\n系統會自動識別並啟動對應 Agent",
+        "height": 380,
+        "width": 360
+      },
+      "id": "sticky",
+      "name": "📋 Agent Nexus 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 呼叫 Agent Nexus": {
+      "main": [
+        [
+          {
+            "node": "🧠 解析使用者指令",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 解析使用者指令": {
+      "main": [
+        [
+          {
+            "node": "⚠️ 檢查錯誤",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚠️ 檢查錯誤": {
+      "main": [
+        [
+          {
+            "node": "❌ 錯誤回覆",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📋 準備 Agent 查詢",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "❌ 錯誤回覆": {
+      "main": [
+        [
+          {
+            "node": "📤 Webhook 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 準備 Agent 查詢": {
+      "main": [
+        [
+          {
+            "node": "📊 Google Sheets 查詢 Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 Google Sheets 查詢 Agent": {
+      "main": [
+        [
+          {
+            "node": "🧬 組合多智能體 Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧬 組合多智能體 Prompt": {
+      "main": [
+        [
+          {
+            "node": "🤖 多智能體協作執行",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 多智能體協作執行": {
+      "main": [
+        [
+          {
+            "node": "📤 輸出結果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📤 輸出結果": {
+      "main": [
+        [
+          {
+            "node": "📊 Agent 調用記錄",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 Webhook 回應",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "agent-nexus"
+    },
+    {
+      "name": "multi-agent"
+    },
+    {
+      "name": "orchestrator"
+    }
+  ],
+  "staticData": null
+}

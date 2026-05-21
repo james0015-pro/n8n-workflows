@@ -1,0 +1,125 @@
+{
+  "name": "🌐 27 - AGENT NEXUS V2 指揮中心",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/agent-nexus-v2",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "🔗 Agent Nexus V2",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 400]
+    },
+    {
+      "parameters": {
+        "content": "# 🌐 AGENT NEXUS V2\n\n終極指揮中心！一句話啟動所有 Agent。\n\n## 支援的 Agent 路由\n- 「幫我做一個 XX 系統」\n  → Pain Hunter → Strategy → Builder → Frontend\n- 「幫我找客戶」\n  → Lead Machine → LinkedIn\n- 「把這影片轉成內容」\n  → Content Factory\n- 「幫我寫提案給 XX 公司」\n  → Proposal Agent\n- 「幫我監控系統」\n  → Monitor Agent\n\n## 可用 Agent\n🔍 Pain Hunter | 🎯 Strategy | 🛠️ Builder\n📝 Content Factory | 💼 Proposal\n🎯 Lead Machine | 💬 Support | 📡 Monitor",
+        "height": 480,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 Agent Nexus V2 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🌐 AGENT NEXUS V2 — 自然語言路由引擎\n// 一句話 → 自動判斷需要哪些 Agent → 排程執行\n// ==========================================\n\nconst body = $input.first().json.body || $input.first().json;\nconst command = (body.message || body.text || body.query || body.command || '').toLowerCase();\nconst timestamp = new Date().toISOString();\n\n// ==========================================\n// 🧠 路由規則：根據關鍵字判斷需要哪些 Agent\n// ==========================================\nconst routeMap = [\n  {\n    keywords: ['痛點', 'pain', '問題', '掃描', 'scan', '發現', 'discover', '找靈感', '找點子'],\n    agents: ['pain_hunter'],\n    layer: 0,\n    description: '啟動痛點獵手掃描'\n  },\n  {\n    keywords: ['策略', '分析', 'strategy', '決策', 'decide', '評估', '定價', '變現'],\n    agents: ['strategy_layer'],\n    layer: 1,\n    description: '啟動策略層分析'\n  },\n  {\n    keywords: ['開發', 'build', '製作', '建立', 'create', 'workflow', 'n8n', '系統', '工具', '自動化'],\n    agents: ['pain_hunter', 'strategy_layer', 'n8n_builder'],\n    layer: 2,\n    description: '完整產品開發流程'\n  },\n  {\n    keywords: ['內容', 'content', '影片', 'video', 'youtube', '部落格', 'thread', 'twitter', 'linkedin', 'email', '電子報', 'repurpose', '再利用'],\n    agents: ['content_factory'],\n    layer: 2,\n    description: '內容變現流程'\n  },\n  {\n    keywords: ['提案', 'proposal', '報價', 'quote', '客戶', 'client', '銷售', 'sales'],\n    agents: ['proposal_agent'],\n    layer: 2,\n    description: '產生銷售提案'\n  },\n  {\n    keywords: ['獲客', 'lead', '客戶名單', '開發', 'outreach', '潛在客戶', '找客戶', 'prospect'],\n    agents: ['lead_machine'],\n    layer: 3,\n    description: '啟動獲客機器'\n  },\n  {\n    keywords: ['客服', 'support', 'help', '協助', '問題', '客訴', 'complaint'],\n    agents: ['customer_support'],\n    layer: 3,\n    description: '啟動客服 Agent'\n  },\n  {\n    keywords: ['監控', 'monitor', '健康', 'health', '檢查', 'check', '狀態', 'status', 'uptime'],\n    agents: ['monitor'],\n    layer: 4,\n    description: '系統健康檢查'\n  },\n  {\n    keywords: ['全部', 'all', '完整', 'full', '跑一遍', '全流程'],\n    agents: ['pain_hunter', 'strategy_layer', 'n8n_builder', 'lead_machine', 'monitor'],\n    layer: 'all',\n    description: '啟動完整流程'\n  }\n];\n\n// 找出匹配的路由\nlet matchedRoutes = [];\nfor (const route of routeMap) {\n  const matched = route.keywords.some(kw => command.includes(kw));\n  if (matched) {\n    matchedRoutes.push(route);\n  }\n}\n\n// 如果沒有匹配，預設為「完整流程」\nif (matchedRoutes.length === 0) {\n  matchedRoutes = [routeMap.find(r => r.keywords.includes('全部'))];\n}\n\n// 合併所有需要啟動的 Agent\nconst allAgents = [...new Set(matchedRoutes.flatMap(r => r.agents))];\n\n// Webhook 對應表\nconst webhookMap = {\n  'pain_hunter': 'https://n8n.yourdomain.com/webhook/pain-hunter-report',\n  'strategy_layer': 'https://n8n.yourdomain.com/webhook/strategy-layer',\n  'n8n_builder': 'https://n8n.yourdomain.com/webhook/n8n-builder',\n  'content_factory': 'https://n8n.yourdomain.com/webhook/content-factory',\n  'proposal_agent': 'https://n8n.yourdomain.com/webhook/proposal-agent',\n  'lead_machine': 'https://n8n.yourdomain.com/webhook/lead-machine',\n  'customer_support': 'https://n8n.yourdomain.com/webhook/customer-support',\n  'monitor': 'https://n8n.yourdomain.com/webhook/monitor-agent'\n};\n\n// 建立執行計畫\nconst executionPlan = allAgents.map((agent, idx) => ({\n  step: idx + 1,\n  agent: agent,\n  webhook: webhookMap[agent] || '',\n  payload: {\n    trigger: 'agent_nexus_v2',\n    command: command,\n    original_input: body.message || body.text || command,\n    timestamp: timestamp\n  },\n  status: 'pending'\n}));\n\nreturn [{\n  json: {\n    command: command,\n    agents_to_launch: allAgents,\n    agent_count: allAgents.length,\n    execution_plan: executionPlan,\n    matched_routes: matchedRoutes.map(r => r.description),\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-router",
+      "name": "🧠 自然語言路由器",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📤 依序觸發所有匹配的 Agent\n// 將 execution_plan 展開為獨立項目\n// ==========================================\nconst data = $input.first().json;\nconst plan = data.execution_plan || [];\n\nreturn plan.map(step => ({\n  json: {\n    step: step.step,\n    agent: step.agent,\n    url: step.webhook,\n    method: 'POST',\n    body: step.payload,\n    total_steps: plan.length,\n    command: data.command\n  }\n}));"
+      },
+      "id": "code-expand",
+      "name": "📤 展開執行計畫",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json.body) }}"
+      },
+      "id": "http-agent",
+      "name": "🌐 呼叫 Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 收集所有 Agent 回傳結果\n// ==========================================\nconst allResults = $input.all();\nconst planData = allResults.find(r => r.json?.execution_plan)?.json || {};\nconst agentResults = allResults.filter(r => r.json?.step);\n\nconst results = agentResults.map(r => {\n  const agentResp = r.json?.body || r.json || {};\n  return {\n    step: r.json?.step,\n    agent: r.json?.agent,\n    success: !agentResp.error,\n    summary: agentResp.reply?.substring?.(0, 100) || agentResp.status || 'completed'\n  };\n});\n\nconst successCount = results.filter(r => r.success).length;\nconst timestamp = new Date().toISOString();\n\nconst telegramMsg = `🌐 *Agent Nexus V2 執行報告*\\n━━━━━━━━━━━━━━━━━━━━━\\n📅 ${timestamp.split('T')[0]}\\n🕐 ${timestamp.split('T')[1].substring(0, 5)}\\n💬 指令: ${(planData.command || '').substring(0, 50)}\\n🎯 啟動: ${results.length} Agent\\n✅ 成功: ${successCount}/${results.length}\\n━━━━━━━━━━━━━━━━━━━━━\\n\\n${results.map(r => `${r.success ? '✅' : '❌'} ${r.agent}: ${r.summary}`).join('\\n')}\\n\\n━━━━━━━━━━━━━━━━━━━━━`;\n\nreturn [{\n  json: {\n    success: successCount === results.length,\n    agent_count: results.length,\n    success_count: successCount,\n    results: results,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-collect",
+      "name": "📊 收集所有結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 報告",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1500, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:$json.success, agents_launched:$json.agent_count, succeeded:$json.success_count, details:$json.results } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1500, 600]
+    }
+  ],
+  "connections": {
+    "🔗 Agent Nexus V2": {
+      "main": [[{ "node": "🧠 自然語言路由器", "type": "main", "index": 0 }]]
+    },
+    "🧠 自然語言路由器": {
+      "main": [[{ "node": "📤 展開執行計畫", "type": "main", "index": 0 }]]
+    },
+    "📤 展開執行計畫": {
+      "main": [[{ "node": "🌐 呼叫 Agent", "type": "main", "index": 0 }]]
+    },
+    "🌐 呼叫 Agent": {
+      "main": [[{ "node": "📊 收集所有結果", "type": "main", "index": 0 }]]
+    },
+    "📊 收集所有結果": {
+      "main": [
+        [{ "node": "📨 Telegram 報告", "type": "main", "index": 0 }],
+        [{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "nexus" },
+    { "name": "layer-4" },
+    { "name": "orchestrator" },
+    { "name": "v2" }
+  ],
+  "staticData": null
+}

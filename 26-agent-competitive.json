@@ -1,0 +1,171 @@
+{
+  "name": "🔧 26 - AGENT COMPETITIVE INTEL 競爭情報",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/agent-26",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 監控競爭對手動態",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ts = new Date().toISOString();\nconst agentPersonality = `你是 **COMPETITIVE INTEL 競爭情報 Agent**，監控競爭對手動態專家。`;\nreturn [{ json: { agent_name:'COMPETITIVE INTEL 競爭情報', agent_layer:3, agent_personality:agentPersonality, agent_task:'執行你的專業任務。', model:'gpt-4o-mini', temperature:0.5, max_tokens:2000, timestamp:ts } }];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 COMPETITIVE INTEL 競爭情報",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.5,\"max_tokens\":2000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai=$input.first().json; const c=ai.choices?.[0]?.message?.content||''; const t=ai.usage?.total_tokens||0; return [{ json:{success:true,result:c,tokens_used:t,telegram_msg:`✅ Agent完成\\n🪙 ${t} tokens`,timestamp:new Date().toISOString()}}];"
+      },
+      "id": "code-parse",
+      "name": "📊 結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:true,result:$json.result} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 監控競爭對手動態": {
+      "main": [
+        [
+          {
+            "node": "🧠 COMPETITIVE INTEL 競爭情報",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 COMPETITIVE INTEL 競爭情報": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent": {
+      "main": [
+        [
+          {
+            "node": "📊 結果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 結果": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "competitive"
+    }
+  ],
+  "staticData": null
+}

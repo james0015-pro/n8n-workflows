@@ -1,0 +1,164 @@
+{
+  "name": "🌐 18 - AGENT NEXUS V2 指揮中心",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/agent-nexus-v2",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 Agent Nexus V2",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT NEXUS V2 =====\n// Layer 4：終極指揮中心 — 自然語言 → 自動路由所有 Agent\n\nconst body = $input.first().json.body || $input.first().json;\nconst cmd = (body.message || body.text || '').toLowerCase();\nconst ts = new Date().toISOString();\n\n// 路由規則\nconst routes = [\n  { kw:['痛點','pain','掃描','scan','發現','找靈感'], agents:['pain_hunter'] },\n  { kw:['策略','分析','strategy','決策','定價','變現'], agents:['strategy_layer'] },\n  { kw:['開發','build','製作','建立','workflow','系統','工具','自動化'], agents:['pain_hunter','strategy_layer','n8n_builder','frontend_builder'] },\n  { kw:['內容','content','影片','youtube','部落格','thread','再利用'], agents:['content_factory'] },\n  { kw:['提案','proposal','報價','客戶','sales'], agents:['proposal_agent'] },\n  { kw:['獲客','lead','名單','開發','outreach','找客戶'], agents:['lead_machine','linkedin_outreach'] },\n  { kw:['客服','support','help','協助'], agents:['customer_support'] },\n  { kw:['監控','monitor','健康','check','status'], agents:['monitor'] },\n  { kw:['全部','all','完整','full','全流程'], agents:['pain_hunter','strategy_layer','n8n_builder','frontend_builder','lead_machine','monitor'] }\n];\n\nlet matched = routes.filter(r => r.kw.some(k => cmd.includes(k)));\nif (!matched.length) matched = [routes.find(r=>r.kw.includes('全部'))];\nconst allAgents = [...new Set(matched.flatMap(r=>r.agents))];\n\nconst webhookMap = {\n  'pain_hunter':'https://n8n.yourdomain.com/webhook/pain-hunter',\n  'strategy_layer':'https://n8n.yourdomain.com/webhook/strategy-layer',\n  'n8n_builder':'https://n8n.yourdomain.com/webhook/n8n-builder',\n  'frontend_builder':'https://n8n.yourdomain.com/webhook/frontend-builder',\n  'content_factory':'https://n8n.yourdomain.com/webhook/content-factory',\n  'proposal_agent':'https://n8n.yourdomain.com/webhook/proposal-agent',\n  'lead_machine':'https://n8n.yourdomain.com/webhook/lead-machine',\n  'linkedin_outreach':'https://n8n.yourdomain.com/webhook/linkedin-outreach',\n  'customer_support':'https://n8n.yourdomain.com/webhook/customer-support',\n  'monitor':'https://n8n.yourdomain.com/webhook/monitor-agent'\n};\n\nconst plan = allAgents.map((a,i) => ({ step:i+1, agent:a, url:webhookMap[a]||'', method:'POST', body:{trigger:'nexus_v2', command:cmd, timestamp:ts} }));\n\nconst msg = `🌐 *Agent Nexus V2*\\n━━━━━━━━━━━\\n💬 \"${(body.message||'').substring(0,50)}\"\\n🎯 啟動 ${allAgents.length} Agent\\n${allAgents.map(a => `  → ${a}`).join('\\n')}\\n━━━━━━━━━━━\\n⏳ 執行中...`;\n\nreturn [{ json: { command:cmd, agents:allAgents, count:allAgents.length, execution_plan:plan, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-router",
+      "name": "🧠 自然語言路由",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json.body) }}"
+      },
+      "id": "http-call",
+      "name": "🌐 呼叫 Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const all = $input.all();\nconst plan = all.find(r=>r.json?.execution_plan)?.json || {};\nconst ts = new Date().toISOString();\nconst results = all.filter(r=>r.json?.step).map(r=>({ step:r.json?.step, agent:r.json?.agent, status:'completed' }));\nconst msg = `🌐 *Nexus 完成*\\n━━━━━━━━━━━\\n📅 ${ts.split('T')[0]}\\n✅ ${results.length}/${plan.count||'?'} Agent\\n${results.map(r=>`  ✅ ${r.agent}`).join('\\n')}`;\nreturn [{ json: { success:true, results, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-report",
+      "name": "📊 收集結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:$json.success,results:$json.results} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 Agent Nexus V2": {
+      "main": [
+        [
+          {
+            "node": "🧠 自然語言路由",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 自然語言路由": {
+      "main": [
+        [
+          {
+            "node": "🌐 呼叫 Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 呼叫 Agent": {
+      "main": [
+        [
+          {
+            "node": "📊 收集結果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 收集結果": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "nexus"
+    },
+    {
+      "name": "orchestrator"
+    },
+    {
+      "name": "layer-4"
+    }
+  ],
+  "staticData": null
+}

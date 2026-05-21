@@ -1,0 +1,290 @@
+{
+  "name": "💼 16 - LinkedIn Outreach System 開發系統",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/linkedin-outreach",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 輸入目標對象",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || $input.first().json;\nconst targets = b.targets || [b];\nconst campaignName = b.campaign_name || 'default';\nconst myName = b.sender_name || '你的名字';\nconst myCompany = b.sender_company || '你的公司';\nconst myValue = b.value_proposition || 'AI 自動化服務，幫企業省下 80% 重複工作時間';\n\nconst enriched = targets.map(t => ({\n  name: t.name || '', title: t.title || '', company: t.company || '',\n  linkedin_url: t.linkedin_url || '', industry: t.industry || '',\n  recent_activity: t.recent_activity || '', pain_points: t.pain_points || '',\n  campaign: campaignName, sender: { name: myName, company: myCompany, value: myValue }\n}));\n\nreturn enriched.map(t => ({ json: t }));"
+      },
+      "id": "code-prep",
+      "name": "📋 準備目標名單",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const t = $input.first().json;\nconst prompt = `You are an expert in B2B outreach. Generate a personalized LinkedIn connection message for:\n\nTARGET:\n- Name: ${t.name}\n- Title: ${t.title}\n- Company: ${t.company}\n- Industry: ${t.industry}\n- Recent Activity: ${t.recent_activity}\n- Pain Points: ${t.pain_points}\n\nSENDER:\n- Name: ${t.sender.name}\n- Company: ${t.sender.company}\n- Value Proposition: ${t.sender.value}\n\nGenerate 3 message variants as JSON:\n{\n  \"variant_a\": {\"subject\": \"\", \"message\": \"connection request (300 chars max, mention something specific about them)\"},\n  \"variant_b\": {\"subject\": \"\", \"message\": \"alternative approach (more casual, question-based)\"},\n  \"variant_c\": {\"subject\": \"\", \"message\": \"value-first approach (lead with insight or free resource)\"}\n}\n\nRules:\n- NO generic templates\n- Reference their specific role/industry\n- Under 300 characters\n- Include a soft CTA (not pushy)\n- Return ONLY valid JSON`;\n\nreturn [{ json: { prompt, target: t } }];"
+      },
+      "id": "code-prompt",
+      "name": "✍️ 生成破冰 Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\"role\": \"user\", \"content\": \"{{ $json.prompt }}\"}],\n  \"temperature\": 0.8,\n  \"response_format\": {\"type\": \"json_object\"},\n  \"max_tokens\": 1000\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 AI 生成個人化訊息",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst raw = ai.choices?.[0]?.message?.content || '{}';\nlet messages;\ntry { messages = JSON.parse(raw); } catch(e) { try { messages = JSON.parse(raw.replace(/```json\\n?/g,'').replace(/```\\n?/g,'').trim()); } catch(e2) { messages = {error:'parse_failed'}; } }\nconst t = $input.all()[1]?.json?.target || {};\n\nconst result = {\n  target_name: t.name, target_company: t.company, target_title: t.title,\n  variant_a: messages.variant_a?.message || '',\n  variant_b: messages.variant_b?.message || '',\n  variant_c: messages.variant_c?.message || '',\n  chosen_variant: 'variant_a',\n  status: 'ready_to_send',\n  generated_at: new Date().toISOString()\n};\n\nreturn [{ json: result }];"
+      },
+      "id": "code-parse",
+      "name": "📦 解析 + 選擇最佳訊息",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "LinkedIn 開發記錄",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.target_name }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.target_company }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.chosen_variant }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.status }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.generated_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 開發記錄存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nlet tg = `💼 *LinkedIn 破冰訊息*\\n━━━━━━━━━━━━━━━━━━━━━\\n🎯 ${r.target_name} @ ${r.target_company}\\n👔 ${r.target_title}\\n\\n*A: 專業風格*\\n${r.variant_a}\\n\\n*B: 輕鬆風格*\\n${r.variant_b}\\n\\n*C: 價值優先*\\n${r.variant_c}\\n\\n✅ 推薦使用: ${r.chosen_variant}`;\nreturn [{ json: { telegram_msg: tg, outreach: r } }];"
+      },
+      "id": "code-telegram",
+      "name": "📝 Telegram 通知",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1750,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, outreach:$json.outreach } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 輸出",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1750,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 💼 LinkedIn Outreach System\\n\\n## AI 個人化開發\\n- 輸入目標名單\\n- 生成 3 種破冰風格\\n- 個人化參考對方背景\\n- LinkedIn 字數限制內\\n- 開發記錄追蹤\\n\\n## 定價\\n- 建置費 $2,500\\n- 月費 $500 (100 則/月)\\n- 超額 $10/則",
+        "height": 260,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 產品說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 輸入目標對象": {
+      "main": [
+        [
+          {
+            "node": "📋 準備目標名單",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📋 準備目標名單": {
+      "main": [
+        [
+          {
+            "node": "✍️ 生成破冰 Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✍️ 生成破冰 Prompt": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI 生成個人化訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI 生成個人化訊息": {
+      "main": [
+        [
+          {
+            "node": "📦 解析 + 選擇最佳訊息",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 解析 + 選擇最佳訊息": {
+      "main": [
+        [
+          {
+            "node": "📊 開發記錄存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 Telegram 通知",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 開發記錄存檔": {
+      "main": [
+        [
+          {
+            "node": "📤 Webhook 輸出",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 Telegram 通知": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "product"
+    },
+    {
+      "name": "linkedin"
+    },
+    {
+      "name": "outreach"
+    },
+    {
+      "name": "sellable"
+    }
+  ],
+  "staticData": null
+}

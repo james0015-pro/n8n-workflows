@@ -1,0 +1,184 @@
+{
+  "name": "💬 26 - CUSTOMER SUPPORT AGENT 客服",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/customer-support",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "🔗 接收客戶訊息",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "content": "# 💬 CUSTOMER SUPPORT AGENT\n\n24/7 自動客服系統！\n\n功能：\n1. 理解客戶問題\n2. 查詢知識庫\n3. 自動回覆常見問題\n4. 無法處理 → 轉接真人\n5. 記錄所有對話\n\n支援情緒偵測：\n😡 生氣 → 立即轉接真人\n😊 滿意 → 收集推薦信\n❓ 技術問題 → 查詢文件\n💰 退款 → 依退款政策處理",
+        "height": 380,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 Support Agent 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 💬 解析客戶訊息 & 訊息歷史\n// ==========================================\n\nconst body = $input.first().json.body || $input.first().json;\nconst message = body.message || body.text || body.query || '';\nconst customerId = body.customer_id || body.user_id || body.chat_id || 'unknown';\nconst customerName = body.customer_name || body.name || 'Customer';\nconst platform = body.platform || body.source || 'telegram';\nconst history = body.history || [];\nconst timestamp = new Date().toISOString();\n\nif (!message) {\n  return [{ json: { error: 'Empty message', status: 'no_content' } }];\n}\n\nreturn [{\n  json: {\n    customer_id: customerId,\n    customer_name: customerName,\n    message: message,\n    platform: platform,\n    history: history,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse",
+      "name": "📋 解析客戶訊息",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🧠 CUSTOMER SUPPORT AGENT SYSTEM PROMPT\n// ==========================================\nconst data = $input.first().json;\n\nconst agentPersonality = `你是 **客服 Agent**，一位友善、專業、高效率的客戶支援專員。你代表一家 AI 自動化產品公司，產品以 n8n workflow 為基礎。\n\n## 你的身分\n- **角色**：資深客戶成功經理\n- **個性**：溫暖但不虛偽、專業但不冷漠、解決問題導向\n- **語言**：繁體中文為主，可用英文輔助\n\n## 你的能力範圍\n\n### ✅ 你可以處理：\n- 產品使用問題（如何使用 XX workflow）\n- 帳號/訂閱問題（升級、降級、取消）\n- 技術問題初步排查（webhook 設定、API key 問題）\n- 功能詢問（有沒有 XX 功能）\n- 定價詢問\n- 安排 demo / 試用\n\n### ❌ 你無法處理（需轉接真人）：\n- 客製化開發需求（需要工程師評估）\n- 退款請求（需要主管核准）\n- 投訴/客訴（需要真人處理）\n- 安全性問題\n- 法律問題\n\n## 情緒偵測與處理\n- 😡 生氣/沮喪：先道歉、同理、承諾立即處理、轉接真人\n- 😊 滿意/開心：感謝支持、詢問是否願意留下推薦\n- ❓ 困惑：耐心引導、提供步驟教學\n- 💰 詢問價格：提供方案、強調價值\n\n## 產品知識\n- 所有產品都以 n8n workflow 為核心\n- 價格範圍：$50-2,000/mo\n- 設定費：$1,500-15,000 一次性\n- 支援平台：Web、Telegram Bot、API\n- 常見問題：webhook 設定、API key 問題、workflow 匯入\n\n## 你的回覆格式\n1. 先確認理解客戶的問題\n2. 給出明確的解決方案或答案\n3. 提供下一步建議\n4. 結尾留下後續聯繫方式\n\n## 情緒分析\n在回覆前，先分析客戶情緒，並在回覆中附上：\n- emotion: \"正面/中性/負面\"\n- urgency: \"高/中/低\"\n- needs_human: true/false\n- category: \"技術/帳號/定價/功能/其他\"`;\n\n// 建立對話歷史\nlet conversationContext = '';\nif (Array.isArray(data.history) && data.history.length > 0) {\n  conversationContext = '\\n## 對話歷史\\n' + data.history.map(h =>\n    `${h.role === 'user' ? '客戶' : '客服'}: ${h.content}`\n  ).join('\\n');\n}\n\nconst userPrompt = `客戶名稱：${data.customer_name}\n客戶 ID：${data.customer_id}\n平台：${data.platform}\n${conversationContext}\n\n客戶最新訊息：${data.message}\n\n請回覆這位客戶。回覆必須是 JSON 格式：\n{\n  \"reply\": \"你的回覆內容\",\n  \"emotion\": \"正面/中性/負面\",\n  \"urgency\": \"高/中/低\",\n  \"needs_human\": true/false,\n  \"category\": \"技術/帳號/定價/功能/其他\",\n  \"suggested_action\": \"建議的後續動作\"\n}`;\n\nreturn [{\n  json: {\n    system_prompt: agentPersonality,\n    user_prompt: userPrompt,\n    customer_id: data.customer_id,\n    customer_name: data.customer_name,\n    original_message: data.message,\n    model: 'gpt-4o-mini',\n    temperature: 0.7,\n    max_tokens: 2000,\n    timestamp: data.timestamp\n  }\n}];"
+      },
+      "id": "code-assemble-agent",
+      "name": "🧠 組裝客服 Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"{{ $json.model }}\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"{{ $json.system_prompt }}\" },\n    { \"role\": \"user\", \"content\": \"{{ $json.user_prompt }}\" }\n  ],\n  \"temperature\": {{ $json.temperature }},\n  \"max_tokens\": {{ $json.max_tokens }}\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 回覆客戶",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 解析回覆 & 分流處理\n// ==========================================\nconst ai = $input.first().json;\nconst content = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst inputData = $input.all()[1]?.json || {};\nconst timestamp = new Date().toISOString();\n\nlet replyData = { reply: content, emotion: '中性', urgency: '中', needs_human: false, category: '其他' };\n\ntry {\n  const match = content.match(/\\{[\\s\\S]*\\}/);\n  if (match) {\n    const parsed = JSON.parse(match[0]);\n    replyData = { ...replyData, ...parsed };\n  }\n} catch (e) {}\n\n// 判斷是否需要轉接真人\nconst needsHuman = replyData.needs_human || replyData.emotion === '負面' || replyData.urgency === '高';\n\n// Telegram 通知（如果需要真人介入）\nlet alertMsg = '';\nif (needsHuman) {\n  alertMsg = `🚨 *需要真人介入*\\n━━━━━━━━━━━━━━━━━━━━━\\n👤 ${inputData.customer_name} (${inputData.customer_id})\\n💬 ${inputData.original_message.substring(0, 100)}\\n😡 情緒: ${replyData.emotion}\\n⚠️ 急迫: ${replyData.urgency}\\n📂 分類: ${replyData.category}\\n━━━━━━━━━━━━━━━━━━━━━`;\n}\n\nreturn [{\n  json: {\n    success: true,\n    reply: replyData.reply,\n    emotion: replyData.emotion,\n    urgency: replyData.urgency,\n    needs_human: needsHuman,\n    category: replyData.category,\n    suggested_action: replyData.suggested_action || '',\n    tokens_used: tokens,\n    alert_msg: alertMsg,\n    customer_id: inputData.customer_id,\n    customer_name: inputData.customer_name,\n    original_message: inputData.original_message,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse-reply",
+      "name": "📊 解析回覆 & 分流",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "needs-human",
+              "leftValue": "={{ $json.needs_human }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-human",
+      "name": "🚨 需真人介入？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.alert_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram-alert",
+      "name": "📨 通知真人客服",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1750, 200]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "客服記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.customer_name }}" },
+            { "column": "C", "value": "={{ $json.original_message.substring(0, 200) }}" },
+            { "column": "D", "value": "={{ $json.reply.substring(0, 200) }}" },
+            { "column": "E", "value": "={{ $json.emotion }}" },
+            { "column": "F", "value": "={{ $json.needs_human ? '是' : '否' }}" },
+            { "column": "G", "value": "={{ $json.category }}" },
+            { "column": "H", "value": "={{ $json.tokens_used }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔客服記錄",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1750, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { reply:$json.reply, emotion:$json.emotion, needs_human:$json.needs_human, category:$json.category } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1750, 600]
+    }
+  ],
+  "connections": {
+    "🔗 接收客戶訊息": {
+      "main": [[{ "node": "📋 解析客戶訊息", "type": "main", "index": 0 }]]
+    },
+    "📋 解析客戶訊息": {
+      "main": [[{ "node": "🧠 組裝客服 Agent", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝客服 Agent": {
+      "main": [[{ "node": "🤖 Agent 回覆客戶", "type": "main", "index": 0 }]]
+    },
+    "🤖 Agent 回覆客戶": {
+      "main": [[{ "node": "📊 解析回覆 & 分流", "type": "main", "index": 0 }]]
+    },
+    "📊 解析回覆 & 分流": {
+      "main": [
+        [{ "node": "🚨 需真人介入？", "type": "main", "index": 0 }],
+        [{ "node": "📊 存檔客服記錄", "type": "main", "index": 0 }]
+      ]
+    },
+    "🚨 需真人介入？": {
+      "main": [
+        [{ "node": "📨 通知真人客服", "type": "main", "index": 0 }],
+        [{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]
+      ]
+    },
+    "📊 存檔客服記錄": {
+      "main": [[{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "support" },
+    { "name": "layer-3" },
+    { "name": "customer-service" }
+  ],
+  "staticData": null
+}

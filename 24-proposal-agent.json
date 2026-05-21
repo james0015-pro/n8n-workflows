@@ -1,0 +1,154 @@
+{
+  "name": "💼 24 - PROPOSAL AGENT 提案寫手",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/proposal-agent",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "🔗 接收客戶資訊",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "content": "# 💼 PROPOSAL AGENT 提案寫手\n\nNick Saraev 的提案系統！\n輸入客戶資訊 → 產出專業提案書。\n\n功能：\n1. 分析客戶需求\n2. 自動生成提案書\n3. 包含定價方案（3 tiers）\n4. 加入 ROI 計算\n5. Telegram 通知 + Google Sheets\n\n定價參考：\n- 基本: $1,500 setup + $200/mo\n- 標準: $3,000 setup + $500/mo\n- 企業: $7,500 setup + $1,500/mo",
+        "height": 350,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 Proposal Agent 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 💼 PROPOSAL AGENT — 解析客戶資料\n// ==========================================\n\nconst body = $input.first().json.body || $input.first().json;\nconst timestamp = new Date().toISOString();\n\n// 提取客戶資訊\nconst clientInfo = {\n  company_name: body.company_name || body.company || '',\n  contact_name: body.contact_name || body.contact || '',\n  industry: body.industry || '',\n  pain_points: body.pain_points || body.pains || [],\n  budget_range: body.budget || body.budget_range || 'Unknown',\n  timeline: body.timeline || 'Not specified',\n  current_solution: body.current_solution || 'Manual / None',\n  team_size: body.team_size || body.team || 'Unknown',\n  product_name: body.product_name || body.product || 'AI Automation Solution',\n  product_description: body.product_description || body.description || ''\n};\n\nreturn [{ json: { ...clientInfo, timestamp } }];"
+      },
+      "id": "code-parse-client",
+      "name": "📋 解析客戶資訊",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🧠 PROPOSAL AGENT SYSTEM PROMPT\n// ==========================================\nconst client = $input.first().json;\n\nconst agentPersonality = `你是 **提案寫手 Agent**，一位頂尖的 B2B SaaS 銷售提案專家。你待過 Salesforce、HubSpot 的銷售團隊，關閉過數百萬美元的交易。你寫的提案讓客戶無法拒絕。\n\n## 你的提案結構\n\n### 1. 📋 執行摘要\n- 一段話概括客戶的痛點和你的解決方案\n- 強調「為什麼現在就要做」\n- 預告提案的價值主張\n\n### 2. 🔍 問題分析\n- 深入分析客戶目前的痛點\n- 量化目前的損失（時間、金錢、機會成本）\n- 引用相關數據和案例\n\n### 3. 💡 解決方案\n- 你的產品/服務如何解決每個痛點\n- 具體的功能說明（不要技術術語）\n- 為什麼你的方案比現有方案更好\n\n### 4. 📊 實施計畫\n- Phase 1: Setup & Configuration（第 1-2 週）\n- Phase 2: Testing & Training（第 3 週）\n- Phase 3: Go-Live & Optimization（第 4 週）\n\n### 5. 💰 定價方案（3 Tiers）\n- Basic: $1,500 setup + $200/month\n  - 核心功能\n  - Email 支援\n- Standard: $3,000 setup + $500/month（推薦！）\n  - 所有核心功能 + 進階功能\n  - 優先支援 + 每月優化報告\n- Enterprise: $7,500 setup + $1,500/month\n  - 完全客製化\n  - 專屬客戶經理 + 24/7 支援\n\n### 6. 📈 ROI 預估\n- 預計節省的時間（小時/月）\n- 預計增加的營收\n- 回本週期\n- 12 個月預估 ROI\n\n### 7. 🎯 下一步行動\n- 明確的 CTA\n- 會議連結/聯絡方式\n- 提案有效期限（通常 7 天）\n\n## 撰寫原則\n- 專業但不死板，有溫度\n- 以客戶的語言說話，不要用技術術語\n- 每個 claims 都要有數據或邏輯支撐\n- 定價方案設計要讓中間方案看起來最划算（anchoring effect）\n- 繁體中文撰寫，部分專業名詞可用英文`;\n\nconst userPrompt = `請為以下客戶撰寫一份完整的自動化提案書：\n\n公司名稱：${client.company_name || '(請客戶提供)'}\n聯絡人：${client.contact_name || '(請客戶提供)'}\n產業：${client.industry || '(請客戶提供)'}\n\n目前痛點：\n${Array.isArray(client.pain_points) ? client.pain_points.map((p, i) => `${i+1}. ${typeof p === 'string' ? p : p.pain || p.title || JSON.stringify(p)}`).join('\\n') : client.pain_points || '(請描述)'}\n\n預算範圍：${client.budget_range}\n時間線：${client.timeline}\n目前解決方案：${client.current_solution}\n團隊規模：${client.team_size}\n\n推薦產品：${client.product_name}\n產品描述：${client.product_description}\n\n請輸出完整的提案書，包含以上 7 個區塊。\n對於未知的客戶資訊，使用合理的假設值並標註為「建議值」。`;\n\nreturn [{\n  json: {\n    system_prompt: agentPersonality,\n    user_prompt: userPrompt,\n    client_info: client,\n    model: 'gpt-4o',\n    temperature: 0.7,\n    max_tokens: 4000\n  }\n}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝提案 Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"{{ $json.model }}\",\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"{{ $json.system_prompt }}\" },\n    { \"role\": \"user\", \"content\": \"{{ $json.user_prompt }}\" }\n  ],\n  \"temperature\": {{ $json.temperature }},\n  \"max_tokens\": {{ $json.max_tokens }}\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成提案書",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 解析提案結果\n// ==========================================\nconst ai = $input.first().json;\nconst proposalText = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst client = $input.all()[1]?.json?.client_info || {};\nconst timestamp = new Date().toISOString();\nconst companyName = client.company_name || 'Client';\n\n// 提取 ROI 相關資訊\nlet estimatedSavings = 0;\nlet roiMatch = proposalText.match(/節省.*?(\\d+).*?小時/);\nif (roiMatch) estimatedSavings = parseInt(roiMatch[1]);\n\nconst telegramMsg = `💼 *提案書生成完成*\\n━━━━━━━━━━━━━━━━━━━━━\\n📋 客戶: ${companyName}\\n📅 ${timestamp.split('T')[0]}\\n📝 提案長度: ${proposalText.length} 字\\n⏱️ 預計節省: ${estimatedSavings} 小時/月\\n🪙 Token: ${tokens}\\n━━━━━━━━━━━━━━━━━━━━━\\n\\n📄 *提案摘要:*\\n${proposalText.substring(0, 300)}...\\n\\n_完整提案已存檔_`;\n\nreturn [{\n  json: {\n    success: true,\n    company_name: companyName,\n    proposal: proposalText,\n    proposal_length: proposalText.length,\n    estimated_monthly_savings_hours: estimatedSavings,\n    tokens_used: tokens,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析提案結果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "提案記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.company_name }}" },
+            { "column": "C", "value": "={{ $json.proposal_length }}" },
+            { "column": "D", "value": "={{ $json.estimated_monthly_savings_hours }}" },
+            { "column": "E", "value": "={{ $json.tokens_used }}" },
+            { "column": "F", "value": "={{ $json.proposal.substring(0, 500) }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔提案記錄",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1500, 200]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 通知",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1500, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, company:$json.company_name, proposal_length:$json.proposal_length, proposal:$json.proposal, tokens:$json.tokens_used } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1500, 600]
+    }
+  ],
+  "connections": {
+    "🔗 接收客戶資訊": {
+      "main": [[{ "node": "📋 解析客戶資訊", "type": "main", "index": 0 }]]
+    },
+    "📋 解析客戶資訊": {
+      "main": [[{ "node": "🧠 組裝提案 Agent", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝提案 Agent": {
+      "main": [[{ "node": "🤖 Agent 生成提案書", "type": "main", "index": 0 }]]
+    },
+    "🤖 Agent 生成提案書": {
+      "main": [[{ "node": "📊 解析提案結果", "type": "main", "index": 0 }]]
+    },
+    "📊 解析提案結果": {
+      "main": [
+        [{ "node": "📊 存檔提案記錄", "type": "main", "index": 0 }],
+        [{ "node": "📨 Telegram 通知", "type": "main", "index": 0 }],
+        [{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "proposal" },
+    { "name": "layer-2" },
+    { "name": "nick-saraev" },
+    { "name": "sales" }
+  ],
+  "staticData": null
+}

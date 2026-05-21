@@ -1,0 +1,177 @@
+{
+  "name": "🌐 14 - AGENT WEBSITE BUILDER 網站生成",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/website-builder",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收網站需求",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT WEBSITE BUILDER =====\n// Layer 2：一鍵生成完整產品網站\n\nconst body = $input.first().json.body || $input.first().json;\nconst product = body.product_name || 'Product';\nconst tagline = body.tagline || '';\nconst features = body.features || body.mvp_features || [];\nconst price = body.price || 0;\nconst ts = new Date().toISOString();\n\nconst agentPersonality = `你是 **網站生成 Agent (Website Builder)**，世界級網頁設計師 + 前端工程師。\n一鍵生成完整的產品網站 (單檔案 HTML + 內嵌 CSS/JS)。\n\n## 設計風格\n- 極簡現代 (Apple/Linear/Stripe級)\n- Dark mode 支援\n- Mobile-first 響應式\n- Inter 字體, 大量留白\n- 藍色 CTA\n- Fade-in 動畫\n\n## 網站結構\n1. Hero (大標題 + 副標 + CTA)\n2. Features (3-5卡片)\n3. How It Works (3步驟)\n4. Pricing (3 Tiers)\n5. FAQ (3-5題)\n6. CTA + Footer\n\n## 輸出\n完整 HTML 檔案`;\n\nconst userPrompt = `產品: ${product}\\n定位: ${tagline}\\n功能: ${JSON.stringify(features)}\\n價格: $${price}/mo\\n\\n生成完整 Landing Page HTML。`;\n\nreturn [{ json: { agent_name:'Website Builder', agent_layer:2, agent_personality:agentPersonality, agent_task:userPrompt, model:'gpt-4o', temperature:0.5, max_tokens:6000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Website Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.5,\"max_tokens\":6000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成網站",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nlet html = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\nconst m = html.match(/```html\\s*([\\s\\S]*?)```/) || html.match(/```\\s*([\\s\\S]*?)```/);\nif (m) html = m[1];\nconst msg = `🌐 *Website Builder*\\n━━━━━━━━━━━\\n📄 ${html.length} 字元\\n🪙 ${tokens} tokens\\n✅ 網站已生成`;\nreturn [{ json: { success:true, html, html_length:html.length, tokens_used:tokens, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📄 提取 HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:true,html:$json.html} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應 (含 HTML)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收網站需求": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 Website Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 Website Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 生成網站",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 生成網站": {
+      "main": [
+        [
+          {
+            "node": "📄 提取 HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📄 提取 HTML": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應 (含 HTML)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "website"
+    },
+    {
+      "name": "layer-2"
+    },
+    {
+      "name": "nick-saraev"
+    }
+  ],
+  "staticData": null
+}

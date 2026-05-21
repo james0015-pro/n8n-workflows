@@ -1,0 +1,174 @@
+{
+  "name": "🎨 04 - AGENT FRONTEND BUILDER 前端開發者",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/frontend-builder",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收後端規格",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT FRONTEND BUILDER =====\n// Layer 2：根據產品規格自動生成 Landing Page\n\nconst body = $input.first().json.body || $input.first().json;\nconst product = body.product_name || body.product || 'New Product';\nconst tagline = body.tagline || '';\nconst features = body.mvp_features || [];\nconst price = body.standard_price || 0;\nconst ts = new Date().toISOString();\n\nconst agentPersonality = `你是 **前端開發者 Agent**，世界級的 Landing Page 設計師和前端工程師。\n你能根據產品規格，一鍵生成驚豔的 HTML/CSS Landing Page。\n\n## 你的專長\n- 現代極簡設計風格（Apple/Linear/Stripe 等級）\n- 完整的響應式 HTML（單檔案，含內嵌 CSS/JS）\n- Dark mode 支援\n- SEO 友善\n- 包含：Hero section、Features、Pricing、FAQ、CTA、Footer\n- 使用 Inter 字體、Tailwind-inspired 設計\n\n## 設計原則\n- Mobile-first 響應式\n- 白色/淺灰背景，深色文字\n- 藍色系 CTA 按鈕\n- 大量留白，高級感\n- 每個 section 之間有視覺分隔\n- 加入簡單的動畫（fade-in）\n\n## 輸出\n完整的 HTML 檔案（.html 格式），可以直接部署。`;\n\nconst userPrompt = `產品：${product}\n定位：${tagline}\n功能：${JSON.stringify(features)}\n價格：$${price}/mo\n\n請生成一個完整的 Landing Page HTML。包含：\n1. Hero section（大標題 + 副標 + CTA）\n2. Features（3-5 個功能卡片）\n3. Pricing（3 tier: Basic/Pro/Enterprise）\n4. FAQ（3-5 常見問題）\n5. Footer`;\n\nreturn [{ json: { agent_name:'Frontend Builder', agent_layer:2, agent_personality:agentPersonality, agent_task:userPrompt, model:'gpt-4o', temperature:0.5, max_tokens:6000, product_name:product, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Frontend Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.5,\"max_tokens\":6000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成 Landing Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst html = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\n\n// Extract HTML\nlet cleanHtml = html;\nconst m = html.match(/```html\\s*([\\s\\S]*?)```/) || html.match(/```\\s*([\\s\\S]*?)```/);\nif (m) cleanHtml = m[1];\n\nconst msg = `🎨 *Frontend Builder*\\n━━━━━━━━━━━\\n📄 ${cleanHtml.length} 字元\\n🪙 ${tokens} tokens\\n━━━━━━━━━━━\\n✅ Landing Page 已生成`;\n\nreturn [{ json: { success:true, html:cleanHtml, html_length:cleanHtml.length, tokens_used:tokens, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📄 提取 HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:true,html:$json.html,length:$json.html_length} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應 (含 HTML)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收後端規格": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 Frontend Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 Frontend Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 生成 Landing Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 生成 Landing Page": {
+      "main": [
+        [
+          {
+            "node": "📄 提取 HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📄 提取 HTML": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應 (含 HTML)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "frontend"
+    },
+    {
+      "name": "layer-2"
+    }
+  ],
+  "staticData": null
+}

@@ -1,0 +1,230 @@
+{
+  "name": "🤖 14 - Website AI Agent 網站 AI 客服",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/ai-chat-agent",
+        "responseMode": "responseNode",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              },
+              {
+                "name": "Access-Control-Allow-Headers",
+                "value": "Content-Type"
+              }
+            ]
+          }
+        }
+      },
+      "id": "webhook-in",
+      "name": "🔗 網站聊天 API",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst message = body.message || body.query || '';\nconst sessionId = body.session_id || 'guest_' + Date.now().toString(36);\nconst visitorName = body.name || '訪客';\nif (!message) return [{ json: { reply: '請輸入你的問題，我很樂意協助！', session_id: sessionId } }];\n\nconst systemPrompt = `你是 ${body.business_name || '企業'} 的 AI 客服/業務代表。你的任務是：\n1. 友善、專業地回答訪客問題\n2. 了解訪客需求，推薦合適的產品/服務\n3. 引導訪客留下聯絡方式或預約諮詢\n\n關於公司：${body.business_info || '提供專業服務的企業'}\n產品/服務：${body.products || '請參考官網'}\n定價：${body.pricing || '請預約諮詢'}\n常見問題：${body.faq || ''}\n\n請用繁體中文回覆。回覆要簡潔（2-4句），並在適當時候引導下一步。`;\n\nreturn [{ json: { message, sessionId, visitorName, systemPrompt, businessName: body.business_name || '' } }];"
+      },
+      "id": "code-context",
+      "name": "🧠 載入企業知識庫",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [\n    {\"role\": \"system\", \"content\": \"{{ $json.systemPrompt }}\"},\n    {\"role\": \"user\", \"content\": \"{{ $json.message }}\"}\n  ],\n  \"temperature\": 0.7,\n  \"max_tokens\": 500\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 OpenAI 客服回覆",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst reply = ai.choices?.[0]?.message?.content || '抱歉，我暫時無法處理你的問題，請稍後再試。';\nconst ctx = $input.all()[1]?.json || {};\nconst response = { reply, session_id: ctx.sessionId, visitor_name: ctx.visitorName, tokens_used: ai.usage?.total_tokens || 0, timestamp: new Date().toISOString() };\n\n// 判斷是否需要轉接真人\nconst transferKeywords = ['真人','客服人員','manager','supervisor','投訴','complaint','refund','退費'];\nresponse.needs_human = transferKeywords.some(k => ctx.message?.toLowerCase().includes(k));\nif (response.needs_human) response.reply += '\\n\\n我已記錄你的需求，我們的專員會盡快與你聯繫。請留下你的 Email 或電話。';\n\nreturn [{ json: response }];"
+      },
+      "id": "code-response",
+      "name": "📝 格式化回覆",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "客服對話記錄",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.session_id }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.visitor_name }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.needs_human }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.tokens_used }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 對話記錄存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { reply:$json.reply, session_id:$json.session_id, needs_human:$json.needs_human } }}"
+      },
+      "id": "respond",
+      "name": "📤 回覆前端",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🤖 Website AI Agent\\n\\n## 網站 AI 客服/業務\\n- 嵌入任何網站\\n- 24/7 自動回覆\\n- 企業知識庫客製化\\n- 自動判斷轉接真人\\n- 對話記錄保存\\n\\n## 前端嵌入碼 (客戶網站貼這行)\\n```html\\n<script src=\\\"https://your-cdn.com/chat.js\\\"></script>\\n```\\n\\n## 定價\\n- 建置費 $1,000-$3,000\\n- 月費 $300 (含 1,000 對話)\\n- 超額 $0.05/對話",
+        "height": 320,
+        "width": 360
+      },
+      "id": "sticky",
+      "name": "📋 產品說明 + 嵌入碼",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        80
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 網站聊天 API": {
+      "main": [
+        [
+          {
+            "node": "🧠 載入企業知識庫",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 載入企業知識庫": {
+      "main": [
+        [
+          {
+            "node": "🤖 OpenAI 客服回覆",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 OpenAI 客服回覆": {
+      "main": [
+        [
+          {
+            "node": "📝 格式化回覆",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 格式化回覆": {
+      "main": [
+        [
+          {
+            "node": "📊 對話記錄存檔",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 對話記錄存檔": {
+      "main": [
+        [
+          {
+            "node": "📤 回覆前端",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "product"
+    },
+    {
+      "name": "ai-agent"
+    },
+    {
+      "name": "sellable"
+    }
+  ],
+  "staticData": null
+}

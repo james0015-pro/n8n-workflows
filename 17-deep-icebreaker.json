@@ -1,0 +1,307 @@
+{
+  "name": "🧊 17 - Deep Personalization Icebreaker 深度破冰引擎",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/deep-icebreaker",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 輸入目標對象資料",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || $input.first().json;\n\n// 支援多種輸入方式\nconst prospect = {\n  name: b.name || '', linkedin_url: b.linkedin_url || '',\n  twitter_handle: b.twitter_handle || '',\n  company: b.company || '', title: b.title || '',\n  bio: b.bio || '', recent_posts: b.recent_posts || [],\n  interests: b.interests || [], achievements: b.achievements || [],\n  context: b.context || 'business outreach'\n};\n\nif (!prospect.name) throw new Error('請提供目標對象名稱');\n\n// 搜尋公開資料的提示（可串接 Clearbit / Hunter.io / Apollo）\nconst researchPrompt = `Research this person and provide key insights:\nName: ${prospect.name}\nCompany: ${prospect.company}\nTitle: ${prospect.title}\nLinkedIn: ${prospect.linkedin_url}\nTwitter: ${prospect.twitter_handle}\n\nWhat do you know about:\n1. Their professional background and expertise\n2. Recent achievements or posts\n3. Common interests or conversation starters\n4. Potential pain points in their role\n\nReturn as JSON: { \"background\": \"...\", \"recent_highlights\": \"...\", \"conversation_starters\": [\"...\"], \"pain_points\": [\"...\"] }`;\n\nreturn [{ json: { prospect, researchPrompt } }];"
+      },
+      "id": "code-research",
+      "name": "🔍 建立研究 Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\"role\": \"user\", \"content\": \"{{ $json.researchPrompt }}\"}],\n  \"temperature\": 0.7,\n  \"response_format\": {\"type\": \"json_object\"}\n}"
+      },
+      "id": "http-research",
+      "name": "🤖 AI 研究目標對象",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiResearch = $input.first().json;\nconst raw = aiResearch.choices?.[0]?.message?.content || '{}';\nlet research;\ntry { research = JSON.parse(raw); } catch(e) { try { research = JSON.parse(raw.replace(/```json\\n?/g,'').replace(/```\\n?/g,'').trim()); } catch(e2) { research = {}; } }\n\nconst prospect = $input.all()[1]?.json?.prospect || {};\nconst purpose = prospect.context || 'business outreach';\n\nconst icebreakerPrompt = `You are a world-class communicator. Create 3 deeply personalized icebreaker messages for ${prospect.name}.\n\nRESEARCH INSIGHTS:\n${JSON.stringify(research, null, 2)}\n\nPURPOSE: ${purpose}\n\nGenerate 3 message variants that:\n1. Reference something SPECIFIC about them (NOT generic flattery)\n2. Show genuine interest in their work\n3. Create a natural opening for conversation\n4. Match the platform tone (LinkedIn = professional, Twitter = casual, Email = formal)\n\nReturn as JSON:\n{\n  \"linkedin_message\": {\"subject\": \"\", \"body\": \"connection request + follow-up message (under 300 chars)\", \"hook\": \"what makes this stand out\"},\n  \"twitter_dm\": {\"body\": \"casual, under 280 chars\", \"hook\": \"why they'd respond\"},\n  \"cold_email\": {\"subject\": \"email subject line\", \"body\": \"3-paragraph email\", \"hook\": \"why they'd open it\"},\n  \"talking_points\": [\"point 1\", \"point 2\", \"point 3\"],\n  \"do_not_mention\": [\"things to avoid\"]\n}\n\nReturn ONLY valid JSON.`;\n\nreturn [{ json: { icebreakerPrompt, prospect, research } }];"
+      },
+      "id": "code-icebreaker-prompt",
+      "name": "✍️ 深度破冰 Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\"role\": \"user\", \"content\": \"{{ $json.icebreakerPrompt }}\"}],\n  \"temperature\": 0.9,\n  \"response_format\": {\"type\": \"json_object\"},\n  \"max_tokens\": 2000\n}"
+      },
+      "id": "http-icebreaker",
+      "name": "🤖 AI 生成深度破冰",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst raw = ai.choices?.[0]?.message?.content || '{}';\nlet icebreaker;\ntry { icebreaker = JSON.parse(raw); } catch(e) { try { icebreaker = JSON.parse(raw.replace(/```json\\n?/g,'').replace(/```\\n?/g,'').trim()); } catch(e2) { icebreaker = {error:'parse_failed'}; } }\n\nconst prospect = $input.all()[1]?.json?.prospect || {};\nconst research = $input.all()[1]?.json?.research || {};\n\nconst result = {\n  prospect_name: prospect.name,\n  prospect_company: prospect.company,\n  linkedin_msg: icebreaker.linkedin_message?.body || '',\n  twitter_dm: icebreaker.twitter_dm?.body || '',\n  email_subject: icebreaker.cold_email?.subject || '',\n  email_body: icebreaker.cold_email?.body || '',\n  talking_points: icebreaker.talking_points || [],\n  avoid_topics: icebreaker.do_not_mention || [],\n  research_background: research.background || '',\n  generated_at: new Date().toISOString()\n};\n\nlet tg = `🧊 *深度破冰 — ${prospect.name}*\\n━━━━━━━━━━━━━━━━━━━━━\\n🏢 ${prospect.company || ''} | 👔 ${prospect.title || ''}\\n\\n🔍 *研究發現*\\n${(research.background || '').substring(0, 150)}...\\n\\n💼 *LinkedIn 訊息*\\n${icebreaker.linkedin_message?.body?.substring(0,200) || '(無)'}\\n\\n🐦 *Twitter DM*\\n${icebreaker.twitter_dm?.body?.substring(0,180) || '(無)'}\\n\\n📧 *Email*\\n主旨: ${icebreaker.cold_email?.subject || '(無)'}\\n\\n⚠️ *避免提及*\\n${(icebreaker.do_not_mention || []).join(', ') || '無'}`;\n\nreturn [{ json: { icebreaker: result, telegram_msg: tg } }];"
+      },
+      "id": "code-final",
+      "name": "📦 組合最終輸出",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "深度破冰記錄",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.icebreaker.prospect_name }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.icebreaker.prospect_company }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.icebreaker.linkedin_msg }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.icebreaker.email_subject }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.icebreaker.generated_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 破冰記錄存檔",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1750,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1750,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, icebreaker:$json.icebreaker } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 輸出",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2000,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🧊 Deep Personalization Icebreaker\\n\\n## 深度個人化破冰\\n- AI 研究目標背景\\n- 3 平台破冰訊息 (LinkedIn/Twitter/Email)\\n- 具體參考對方成就\\n- 溝通要點 + 避免話題\\n- 不是罐頭訊息！\\n\\n## 定價\\n- 建置費 $1,500\\n- 月費 $400 (50 人/月)",
+        "height": 280,
+        "width": 340
+      },
+      "id": "sticky",
+      "name": "📋 產品說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 輸入目標對象資料": {
+      "main": [
+        [
+          {
+            "node": "🔍 建立研究 Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔍 建立研究 Prompt": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI 研究目標對象",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI 研究目標對象": {
+      "main": [
+        [
+          {
+            "node": "✍️ 深度破冰 Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✍️ 深度破冰 Prompt": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI 生成深度破冰",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI 生成深度破冰": {
+      "main": [
+        [
+          {
+            "node": "📦 組合最終輸出",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 組合最終輸出": {
+      "main": [
+        [
+          {
+            "node": "📊 破冰記錄存檔",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 破冰記錄存檔": {
+      "main": [
+        [
+          {
+            "node": "📤 Webhook 輸出",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [
+    {
+      "name": "product"
+    },
+    {
+      "name": "personalization"
+    },
+    {
+      "name": "outreach"
+    },
+    {
+      "name": "sellable"
+    }
+  ],
+  "staticData": null
+}

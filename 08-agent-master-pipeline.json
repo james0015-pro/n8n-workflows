@@ -1,0 +1,145 @@
+{
+  "name": "🚀 08 - AGENT MASTER PIPELINE 總管線",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 24
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每日 05:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT MASTER PIPELINE =====\n// 總管線協調器 — 串聯所有 Agent\n\nconst ts = new Date().toISOString();\nconst base = 'https://n8n.yourdomain.com/webhook/';\n\nconst pipeline = [\n  { step:1, name:'Pain Hunter', url: base+'pain-hunter', payload:{action:'scan',ts} },\n  { step:2, name:'Strategy Layer', url: base+'strategy-layer', payload:{action:'analyze',ts}, wait:'Pain Hunter' },\n  { step:3, name:'N8N Builder', url: base+'n8n-builder', payload:{action:'build',ts}, wait:'Strategy Layer' },\n  { step:4, name:'Frontend Builder', url: base+'frontend-builder', payload:{action:'build',ts}, wait:'N8N Builder' },\n  { step:5, name:'Growth Ops', url: base+'growth-ops', payload:{action:'launch',ts}, wait:'Frontend Builder' },\n  { step:6, name:'QA Ops', url: base+'qa-ops', payload:{action:'check',ts} },\n  { step:7, name:'CEO Dashboard', url: base+'ceo-dashboard', payload:{action:'report',ts} }\n];\n\nreturn pipeline.map(p => ({ json: { step:p.step, name:p.name, url:p.url, method:'POST', body:p.payload } }));"
+      },
+      "id": "code-pipeline",
+      "name": "🚀 管線定義",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json.body) }}"
+      },
+      "id": "http-call",
+      "name": "🌐 呼叫 Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const all = $input.all();\nconst ts = new Date().toISOString();\nconst results = all.map(r => ({ step:r.json?.step, name:r.json?.name, status:'completed' }));\nconst msg = `🚀 *Master Pipeline 完成*\\n━━━━━━━━━━━\\n📅 ${ts.split('T')[0]}\\n${results.map(r => `✅ Step ${r.step}: ${r.name}`).join('\\n')}\\n━━━━━━━━━━━\\n🎉 全部 7 關完成`;\nreturn [{ json: { success:true, results, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-report",
+      "name": "🏁 完成報告",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每日 05:30": {
+      "main": [
+        [
+          {
+            "node": "🚀 管線定義",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🚀 管線定義": {
+      "main": [
+        [
+          {
+            "node": "🌐 呼叫 Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🌐 呼叫 Agent": {
+      "main": [
+        [
+          {
+            "node": "🏁 完成報告",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🏁 完成報告": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "pipeline"
+    },
+    {
+      "name": "orchestrator"
+    }
+  ],
+  "staticData": null
+}

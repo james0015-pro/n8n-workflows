@@ -1,0 +1,197 @@
+{
+  "name": "🎯 21 - STRATEGY LAYER 策略決策層",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/strategy-layer",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook",
+      "name": "🔗 接收痛點資料",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [250, 400]
+    },
+    {
+      "parameters": {
+        "content": "# 🎯 STRATEGY LAYER 策略決策層\n\n這是整間公司的「大腦」。\n4 個 Agent 同時協作：\n\n1. 👑 CEO 策略長 — 大局觀決策\n2. 📐 產品策略師 — PRD 產出\n3. 💰 定價策略師 — 定價方案\n4. 🧲 變現策略師 — 商業模式\n\n輸入：Layer 0 的痛點 JSON\n輸出：完整產品策略包\n→ 推送至 Layer 2 執行層",
+        "height": 400,
+        "width": 320
+      },
+      "id": "sticky",
+      "name": "📋 Strategy Layer 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 100]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 🎯 STRATEGY LAYER — 多 Agent 策略協作\n// 4 個 Agent 同時分析同一批痛點\n// ==========================================\n\nconst body = $input.first().json.body || $input.first().json;\nconst pains = body.pains || [];\nconst timestamp = new Date().toISOString();\n\nif (!pains.length) {\n  return [{ json: { error: 'No pains received', status: 'empty' } }];\n}\n\n// ==========================================\n// 🧠 AGENT 1: CEO 策略長\n// ==========================================\nconst ceoAgentPrompt = `你是 **CEO 策略長**，一家以 n8n 為核心的 AI 自動化產品公司的 CEO。你有 20 年產品策略經驗，曾在 YC、a16z 擔任顧問。\n\n## 你的決策框架\n對每個痛點，你必須回答：\n1. **戰略價值** (1-10)：這個產品對公司長期戰略有多重要？\n2. **競爭壁壘** (Low/Medium/High)：被抄襲的難度？\n3. **資源需求** (人天)：需要多少開發時間？\n4. **Go/No-Go 決策**：✅ 立即開發 | 🟡 列入候選 | 🔵 觀察追蹤 | ⚪ 暫緩\n5. **決策理由**：一句話說明原因\n\n## 你的策略原則\n- 優先選擇「高頻痛點 + 低競爭 + n8n 簡單實現」的組合\n- 3 天內能做出 MVP 的優先\n- 可以模板化、重複銷售的優先\n- 避開需要大額資本投入的領域`;\n\n// ==========================================\n// 🧠 AGENT 2: 產品策略師\n// ==========================================\nconst productAgentPrompt = `你是 **產品策略師**，專精將用戶痛點轉換為精準的產品規格（PRD）。你待過 Google、Stripe、Notion 等頂級產品團隊。\n\n## 你的 PRD 框架\n對每個選中的痛點，產生：\n1. **產品名稱**：吸引人的產品名稱（中英文）\n2. **一句話定位**：用一句話說清楚這產品做什麼\n3. **目標用戶**：誰會買？描述具體畫像\n4. **核心功能** (3-5 個 MVP 功能)\n5. **n8n 實現方案**：要用哪些節點？（Webhook + HTTP + Code + Telegram + Google Sheets)\n6. **前端需求**：需要 Landing Page？還是純 API？\n7. **開發工時**：n8n 後端幾天？前端幾天？\n8. **成功指標**：上線後如何判斷成功？\n\n## 你的產品原則\n- MVP 必須在 3 天內完成\n- 用 n8n 做後端，用簡單 HTML/CSS 做前端\n- 所有產品都要有 Telegram Bot 介面\n- 功能寧少勿多，先驗證再迭代`;\n\n// ==========================================\n// 🧠 AGENT 3: 定價策略師\n// ==========================================\nconst pricingAgentPrompt = `你是 **定價策略師**，專精 SaaS 和自動化工具的定價。你參考 Nick Saraev 的定價模型。\n\n## 你的定價框架\n對每個產品給出：\n1. **定價模式**：一次性 / 月訂閱 / 年訂閱 / 用量計費\n2. **入門價**：最低方案價格（USD）\n3. **標準價**：主流方案價格\n4. **高階價**：企業方案價格\n5. **Setup Fee**：是否需要一次性設定費？\n6. **定價理由**：為什麼這樣定？競品參考？\n7. **預估 MRR**：上線 3 個月後的月營收預估\n\n## Nick Saraev 定價參考\n- 簡單自動化：$1,000-2,000 setup + $50-100/mo\n- 中等系統：$2,000-5,000 setup + $200-500/mo\n- 複雜平台：$5,000-15,000 setup + $500-2,000/mo\n- 內容變現工具：$1,500 setup + $200/mo\n- Lead Gen 系統：$2,500 setup + $350/mo`;\n\n// ==========================================\n// 🧠 AGENT 4: 變現策略師\n// ==========================================\nconst monetizationAgentPrompt = `你是 **變現策略師**，專精 SaaS 和自動化產品的營收模式設計。你熟悉 Nick Saraev 的 7 種變現路徑。\n\n## 你的變現框架\n對每個產品給出：\n1. **主要變現路徑**：\n   - 🅰️ 內容變現（YouTube → Blog → Social → Email）\n   - 🅱️ 代理銷售（Proposal → Package → Upsell）\n   - 🅲️ SaaS 訂閱（Self-serve → Freemium → Convert）\n   - 🅳️ 模板市場（Template → Marketplace → Commission）\n   - 🅴️ 顧問服務（Assessment → Strategy → Implementation）\n   - 🅵️ API 產品（API → Documentation → Pay-per-use）\n   - 🅶️ 教育產品（Course → Community → Certification）\n2. **次要變現路徑**：輔助收入來源\n3. **Go-to-Market 策略**：如何獲取第一批客戶？\n4. **預估 6 個月營收**\n5. **預估 12 個月營收**\n\n## 你的原則\n- 先求活下來（現金流），再求規模化\n- 每個產品至少要有一條主要 + 一條次要變現路徑\n- 優先推薦「高毛利 + 低維護」的變現模式`;\n\n// 合併所有 Agent\nconst multiAgentPrompt = `${ceoAgentPrompt}\n\n---\n\n${productAgentPrompt}\n\n---\n\n${pricingAgentPrompt}\n\n---\n\n${monetizationAgentPrompt}\n\n---\n\n## 🎯 你的任務\n\n以下是 Pain Hunter Agent 今天發現的痛點：\n\n${JSON.stringify(pains, null, 2)}\n\n請用以上 4 個 Agent 的框架，逐一分析每個痛點。\n\n輸出格式：嚴格的 JSON 陣列，每個元素包含：\n{\n  \"pain_id\": 編號,\n  \"pain\": \"原始痛點\",\n  \"ceo_decision\": { strategic_value, moat, resources_days, go_nogo, reason },\n  \"product_spec\": { name, tagline, target_user, mvp_features[], n8n_approach, frontend_needs, dev_days, success_metric },\n  \"pricing\": { model, starter_price, standard_price, premium_price, setup_fee, reason, estimated_mrr_3mo },\n  \"monetization\": { primary_path, secondary_path, gtm_strategy, revenue_6mo, revenue_12mo }\n}\n\n只輸出 Go/No-Go 為 ✅ 或 🟡 的痛點（最多 5 個）。`;\n\nreturn [{\n  json: {\n    agent_count: 4,\n    agent_names: ['CEO 策略長', '產品策略師', '定價策略師', '變現策略師'],\n    layer: 1,\n    pains_received: pains.length,\n    multi_agent_prompt: multiAgentPrompt,\n    model: 'gpt-4o',\n    temperature: 0.5,\n    max_tokens: 6000,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 4-Agent 策略層",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "check-error",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "exists" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-error",
+      "name": "⚠️ 檢查空資料",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [750, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { reply: '未收到痛點資料，Strategy Layer 跳過', status: 'skipped' } }];"
+      },
+      "id": "code-skip",
+      "name": "⏭️ 跳過",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "Bearer {{ $env.OPENAI_API_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"{{ $json.multi_agent_prompt }}\"\n    }\n  ],\n  \"temperature\": 0.5,\n  \"max_tokens\": 6000\n}"
+      },
+      "id": "http-openai",
+      "name": "🤖 4-Agent 策略協作",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 解析策略結果 & 分發到執行層\n// ==========================================\nconst ai = $input.first().json;\nconst content = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst timestamp = new Date().toISOString();\n\n// 提取 JSON\nlet strategies = [];\ntry {\n  const jsonMatch = content.match(/\\[[\\s\\S]*\\]/);\n  if (jsonMatch) strategies = JSON.parse(jsonMatch[0]);\n} catch (e) {}\n\n// 統計\nconst goCount = strategies.filter(s => (s.ceo_decision?.go_nogo || '').includes('✅')).length;\nconst maybeCount = strategies.filter(s => (s.ceo_decision?.go_nogo || '').includes('🟡')).length;\nconst totalMRR = strategies.reduce((sum, s) => sum + (parseInt(s.pricing?.estimated_mrr_3mo) || 0), 0);\nconst totalRevenue12 = strategies.reduce((sum, s) => sum + (parseInt(s.monetization?.revenue_12mo) || 0), 0);\n\n// Telegram 報告\nlet telegramMsg = `🎯 *Strategy Layer 策略報告*\\n`;\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\ntelegramMsg += `📅 ${timestamp.split('T')[0]}\\n`;\ntelegramMsg += `👥 啟動 4 Agent 協作\\n`;\ntelegramMsg += `📊 分析 ${strategies.length} 個痛點\\n`;\ntelegramMsg += `✅ 立即開發: ${goCount} | 🟡 候選: ${maybeCount}\\n`;\ntelegramMsg += `💰 預估 MRR: $${totalMRR.toLocaleString()}/mo\\n`;\ntelegramMsg += `📈 12月營收: $${totalRevenue12.toLocaleString()}\\n`;\ntelegramMsg += `🪙 Token: ${tokens}\\n`;\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\nstrategies.slice(0, 3).forEach((s, i) => {\n  const name = s.product_spec?.name || `Product ${i+1}`;\n  const decision = s.ceo_decision?.go_nogo || '?';\n  const price = s.pricing?.standard_price || '?';\n  const mrr = s.pricing?.estimated_mrr_3mo || 0;\n  const path = s.monetization?.primary_path || '?';\n  telegramMsg += `*${i+1}.* ${decision} ${name}\\n`;\n  telegramMsg += `    💰 $${price}/mo | MRR $${mrr} | ${path}\\n\\n`;\n});\n\ntelegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n📤 已推送至 Execution Layer`;\n\n// 建立推送給執行層的 payload\nconst executionPayload = strategies.map(s => ({\n  product_name: s.product_spec?.name || '',\n  tagline: s.product_spec?.tagline || '',\n  target_user: s.product_spec?.target_user || '',\n  mvp_features: s.product_spec?.mvp_features || [],\n  n8n_approach: s.product_spec?.n8n_approach || '',\n  frontend_needs: s.product_spec?.frontend_needs || '',\n  dev_days: s.product_spec?.dev_days || 3,\n  pricing_model: s.pricing?.model || 'monthly',\n  standard_price: s.pricing?.standard_price || 0,\n  setup_fee: s.pricing?.setup_fee || 0,\n  monetization_path: s.monetization?.primary_path || '',\n  go_nogo: s.ceo_decision?.go_nogo || '🟡'\n}));\n\nreturn [{\n  json: {\n    success: true,\n    strategies: strategies,\n    go_count: goCount,\n    maybe_count: maybeCount,\n    total_mrr: totalMRR,\n    total_revenue_12mo: totalRevenue12,\n    tokens_used: tokens,\n    telegram_msg: telegramMsg,\n    execution_payload: executionPayload,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析策略 & 分發",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 400]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "策略決策記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.go_count + $json.maybe_count }}" },
+            { "column": "C", "value": "={{ $json.go_count }}" },
+            { "column": "D", "value": "={{ $json.total_mrr }}" },
+            { "column": "E", "value": "={{ $json.total_revenue_12mo }}" },
+            { "column": "F", "value": "={{ $json.tokens_used }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔 Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1500, 250]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram 策略報告",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1500, 450]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/n8n-builder",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"source\": \"Strategy Layer\",\n  \"products\": {{ JSON.stringify($json.execution_payload) }},\n  \"timestamp\": \"{{ $json.timestamp }}\"\n}"
+      },
+      "id": "http-execute",
+      "name": "📤 推送至 Execution Layer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1500, 650]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, products_analyzed:$json.go_count+$json.maybe_count, go_count:$json.go_count, total_mrr:$json.total_mrr, pushed_to_execution:true } }}"
+      },
+      "id": "respond",
+      "name": "📤 Webhook 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1750, 400]
+    }
+  ],
+  "connections": {
+    "🔗 接收痛點資料": {
+      "main": [[{ "node": "🧠 組裝 4-Agent 策略層", "type": "main", "index": 0 }]]
+    },
+    "🧠 組裝 4-Agent 策略層": {
+      "main": [[{ "node": "⚠️ 檢查空資料", "type": "main", "index": 0 }]]
+    },
+    "⚠️ 檢查空資料": {
+      "main": [
+        [{ "node": "⏭️ 跳過", "type": "main", "index": 0 }],
+        [{ "node": "🤖 4-Agent 策略協作", "type": "main", "index": 0 }]
+      ]
+    },
+    "⏭️ 跳過": {
+      "main": [[{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]]
+    },
+    "🤖 4-Agent 策略協作": {
+      "main": [[{ "node": "📊 解析策略 & 分發", "type": "main", "index": 0 }]]
+    },
+    "📊 解析策略 & 分發": {
+      "main": [
+        [{ "node": "📊 存檔 Google Sheets", "type": "main", "index": 0 }],
+        [{ "node": "📨 Telegram 策略報告", "type": "main", "index": 0 }],
+        [{ "node": "📤 推送至 Execution Layer", "type": "main", "index": 0 }]
+      ]
+    },
+    "📤 推送至 Execution Layer": {
+      "main": [[{ "node": "📤 Webhook 回應", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "strategy" },
+    { "name": "layer-1" },
+    { "name": "decision" }
+  ],
+  "staticData": null
+}

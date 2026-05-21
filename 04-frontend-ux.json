@@ -1,0 +1,264 @@
+{
+  "name": "🎨 04 - Frontend UX 前端體驗部",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/frontend-dev",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-in",
+      "name": "🔗 接收後端 Spec (來自 n8n Dev)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 從後端 spec 提取前端需求 → 生成前端開發 prompt\nconst dev = $input.first().json;\nif (!dev.spec_id) return [{ json: { status: 'skipped', reason: 'no dev spec' } }];\n\nconst frontendPrompt = `You are a senior frontend developer. Build a complete single-file HTML/CSS/JS web application.\n\nPRODUCT: ${dev.product_name || 'Automation Tool'}\nBACKEND API: POST https://n8n.yourdomain.com${dev.webhook_path || '/webhook/product'}\n\nRequirements:\n1. Clean, modern UI with Tailwind CSS (CDN)\n2. Input form: user can enter text/URL\n3. Loading state while calling API\n4. Display results in a beautiful card layout\n5. Error handling with friendly messages\n6. Mobile responsive\n7. Dark/light theme toggle\n8. Include pricing section with Stripe payment link\n\nGenerate complete single HTML file with embedded CSS and JS. Return ONLY the HTML code.`;\n\nreturn [{ json: { frontend_prompt: frontendPrompt, dev_spec: dev } }];"
+      },
+      "id": "code-frontend-prompt",
+      "name": "✍️ 前端 Prompt 生成",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"model\": \"gpt-4o-mini\",\n  \"messages\": [{\"role\": \"user\", \"content\": \"{{ $json.frontend_prompt }}\"}],\n  \"temperature\": 0.5,\n  \"max_tokens\": 8000\n}"
+      },
+      "id": "http-ai-frontend",
+      "name": "🤖 AI 生成前端代碼",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// 清理 AI 輸出 → 完整 HTML 檔案\nconst aiResult = $input.first().json;\nlet htmlCode = aiResult.choices?.[0]?.message?.content || '';\n\n// 清理 markdown code blocks\nhtmlCode = htmlCode.replace(/```html\\n?/gi, '').replace(/```\\n?/g, '').trim();\n\nconst devSpec = $input.all()[1]?.json?.dev_spec || {};\nconst productName = (devSpec.product_name || 'product').toLowerCase().replace(/\\s+/g, '-');\nconst filename = productName + '-landing.html';\n\nconst deployInfo = {\n  product_name: devSpec.product_name,\n  filename: filename,\n  html_length: htmlCode.length,\n  webhook_path: devSpec.webhook_path,\n  preview_url: 'https://yourdomain.com/products/' + filename,\n  deployment_status: 'ready_to_deploy',\n  code_preview: htmlCode.substring(0, 500) + '\\n...\\n[Total: ' + htmlCode.length + ' chars]',\n  completed_at: new Date().toISOString()\n};\n\nreturn [{ json: deployInfo }];"
+      },
+      "id": "code-clean",
+      "name": "🧹 清理 + 準備部署",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "前端部署追蹤",
+        "columns": {
+          "values": [
+            {
+              "column": "A",
+              "value": "={{ $json.product_name }}"
+            },
+            {
+              "column": "B",
+              "value": "={{ $json.filename }}"
+            },
+            {
+              "column": "C",
+              "value": "={{ $json.preview_url }}"
+            },
+            {
+              "column": "D",
+              "value": "={{ $json.deployment_status }}"
+            },
+            {
+              "column": "E",
+              "value": "={{ $json.completed_at }}"
+            }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 部署追蹤",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1250,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const info = $input.first().json;\nconst msg = `🎨 *前端開發完成*\\n━━━━━━━━━━━━━━━━━\\n📌 *${info.product_name}*\\n📄 ${info.filename}\\n📏 ${info.html_length.toLocaleString()} 字元\\n🔗 ${info.preview_url}\\n\\n➡️ 下一步: 部署 + 上線`;\nreturn [{ json: { telegram_msg: msg, deploy_info: info } }];"
+      },
+      "id": "code-notify",
+      "name": "📝 通知 Growth Ops",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1250,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-send",
+      "name": "📨 Telegram 推播",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success:true, product_name:$json.product_name, preview_url:$json.preview_url, status:'ready_to_deploy' } }}"
+      },
+      "id": "respond-webhook",
+      "name": "📤 Respond (交付 Growth Ops)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1500,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "content": "# 🎨 Frontend UX 前端體驗部\\n\\n- 接收 n8n Dev 的 API Spec\\n- AI 生成完整前端 HTML/CSS/JS\\n- Tailwind CSS + mobile responsive\\n- 自動清理 + 準備部署\\n- 追蹤部署狀態",
+        "height": 200,
+        "width": 300
+      },
+      "id": "sticky-note",
+      "name": "📋 部門說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        60,
+        150
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收後端 Spec (來自 n8n Dev)": {
+      "main": [
+        [
+          {
+            "node": "✍️ 前端 Prompt 生成",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "🧹 清理 + 準備部署",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "✍️ 前端 Prompt 生成": {
+      "main": [
+        [
+          {
+            "node": "🤖 AI 生成前端代碼",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 AI 生成前端代碼": {
+      "main": [
+        [
+          {
+            "node": "🧹 清理 + 準備部署",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧹 清理 + 準備部署": {
+      "main": [
+        [
+          {
+            "node": "📊 部署追蹤",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📝 通知 Growth Ops",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 部署追蹤": {
+      "main": [
+        [
+          {
+            "node": "📤 Respond (交付 Growth Ops)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 通知 Growth Ops": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram 推播",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "department"
+    },
+    {
+      "name": "frontend"
+    }
+  ],
+  "staticData": null
+}

@@ -1,0 +1,197 @@
+{
+  "name": "💬 21 - AGENT CUSTOMER SUPPORT 客服",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/customer-support",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收客戶訊息",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT CUSTOMER SUPPORT =====\n// Layer 3：24/7 自動客服 + 情緒偵測\n\nconst body = $input.first().json.body || $input.first().json;\nconst msg = body.message || body.text || '';\nconst cid = body.customer_id || 'unknown';\nconst cname = body.customer_name || 'Customer';\nconst hist = body.history || [];\nconst ts = new Date().toISOString();\nif (!msg) return [{ json: { error:'empty', status:'skipped' }}];\n\nconst agentPersonality = `你是 **客服 Agent (Customer Support)**，友善專業的AI自動化公司客服。\n語言：繁體中文為主。\n\n## 你能處理\n✅ 產品使用問題 ✅ 帳號訂閱問題 ✅ 技術初步排查\n✅ 功能詢問 ✅ 定價詢問 ✅ 安排demo\n\n## 你不能處理（轉接真人）\n❌ 客製化開發 ❌ 退款請求 ❌ 投訴客訴 ❌ 安全/法律問題\n\n## 情緒處理\n😡生氣→先道歉同理→轉接真人\n😊滿意→感謝→邀推薦\n❓困惑→耐心引導步驟\n\n## 產品知識\nn8n workflow產品, $50-2000/mo, setup $1500-15000\n\n## 回覆格式 (強制JSON)\n{\"reply\":\"回覆內容\",\"emotion\":\"正面/中性/負面\",\"urgency\":\"高/中/低\",\"needs_human\":true/false,\"category\":\"技術/帳號/定價/功能/其他\",\"suggested_action\":\"建議\"}`;\n\nlet ctx = '';\nif (hist.length) ctx = '\\n對話歷史:\\n'+hist.map(h=>`${h.role==='user'?'客戶':'客服'}: ${h.content}`).join('\\n');\n\nconst userPrompt = `客戶: ${cname} (${cid})\\n${ctx}\\n最新訊息: ${msg}\\n\\n請回覆。輸出JSON。`;\n\nreturn [{ json: { agent_name:'Customer Support', agent_layer:3, agent_personality:agentPersonality, agent_task:userPrompt, customer_id:cid, customer_name:cname, original_message:msg, model:'gpt-4o-mini', temperature:0.7, max_tokens:2000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝客服 Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.7,\"max_tokens\":2000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 回覆客戶",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst c = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\nconst d = $input.all()[1]?.json || {};\n\nlet reply = { reply:c, emotion:'中性', urgency:'中', needs_human:false, category:'其他' };\ntry { const m = c.match(/\\{[\\s\\S]*\\}/); if(m) reply = {...reply, ...JSON.parse(m[0])}; } catch(e) {}\n\nconst needsHuman = reply.needs_human || reply.emotion==='負面' || reply.urgency==='高';\nlet alert = '';\nif (needsHuman) alert = `🚨 *需真人介入*\\n━━━━━━━━━━━\\n👤 ${d.customer_name}\\n💬 ${(d.original_message||'').substring(0,80)}\\n😡 ${reply.emotion}\\n⚠️ ${reply.urgency}\\n📂 ${reply.category}`;\n\nreturn [{ json: { success:true, reply:reply.reply, emotion:reply.emotion, urgency:reply.urgency, needs_human:needsHuman, category:reply.category, tokens_used:tokens, alert_msg:alert, customer_id:d.customer_id, customer_name:d.customer_name, original_message:d.original_message, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析回覆",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.alert_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-alert",
+      "name": "📨 真人通知",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "text": "客服回覆: {{ $json.reply.substring(0, 500) }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-log",
+      "name": "📨 客服記錄",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        450
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {reply:$json.reply,emotion:$json.emotion,needs_human:$json.needs_human} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        650
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收客戶訊息": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝客服 Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝客服 Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 回覆客戶",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 回覆客戶": {
+      "main": [
+        [
+          {
+            "node": "📊 解析回覆",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 解析回覆": {
+      "main": [
+        [
+          {
+            "node": "📨 真人通知",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📨 客服記錄",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "support"
+    },
+    {
+      "name": "layer-3"
+    }
+  ],
+  "staticData": null
+}

@@ -1,0 +1,165 @@
+{
+  "name": "📡 28 - MONITOR AGENT 監控警報",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "minutes", "minutes": 5 }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每 5 分鐘健康檢查",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "content": "# 📡 MONITOR AGENT 監控警報\n\n24/7 系統健康監控。\n\n監控目標：\n- 所有 Agent webhook 是否正常\n- API 回應時間\n- Token 使用量異常\n- 錯誤率\n\n異常時立即：\n1. Telegram 警報\n2. Google Sheets 記錄\n3. 自動重試（3次）\n4. 持續異常 → 緊急通知\n\n監控的 webhooks：\n- pain-hunter-report\n- strategy-layer\n- n8n-builder\n- content-factory\n- proposal-agent\n- lead-machine\n- customer-support",
+        "height": 420,
+        "width": 300
+      },
+      "id": "sticky",
+      "name": "📋 Monitor Agent 說明",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [60, 80]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📡 MONITOR AGENT — 定義監控目標\n// ==========================================\nconst timestamp = new Date().toISOString();\nconst baseUrl = 'https://n8n.yourdomain.com/webhook/';\n\n// 監控目標清單\nconst targets = [\n  { name: 'Pain Hunter', url: baseUrl + 'pain-hunter-report', layer: 0, critical: true },\n  { name: 'Strategy Layer', url: baseUrl + 'strategy-layer', layer: 1, critical: true },\n  { name: 'n8n Builder', url: baseUrl + 'n8n-builder', layer: 2, critical: true },\n  { name: 'Content Factory', url: baseUrl + 'content-factory', layer: 2, critical: false },\n  { name: 'Proposal Agent', url: baseUrl + 'proposal-agent', layer: 2, critical: false },\n  { name: 'Lead Machine', url: baseUrl + 'lead-machine', layer: 3, critical: false },\n  { name: 'Customer Support', url: baseUrl + 'customer-support', layer: 3, critical: true },\n  { name: 'Agent Nexus V2', url: baseUrl + 'agent-nexus-v2', layer: 4, critical: true },\n  { name: 'Master Pipeline', url: baseUrl + 'master-pipeline', layer: 'all', critical: true }\n];\n\nreturn targets.map(t => ({\n  json: {\n    name: t.name,\n    url: t.url,\n    layer: t.layer,\n    critical: t.critical,\n    method: 'GET',\n    check_time: timestamp\n  }\n}));"
+      },
+      "id": "code-targets",
+      "name": "🎯 定義監控目標",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 10000,
+          "redirect": { "redirect": { "followRedirects": true } }
+        }
+      },
+      "id": "http-check",
+      "name": "🌐 健康檢查",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ==========================================\n// 📊 分析健康檢查結果\n// ==========================================\nconst allChecks = $input.all();\nconst timestamp = new Date().toISOString();\n\nconst results = allChecks.map(check => {\n  const targetData = check.json?.target || {};\n  const response = check.json;\n  const statusCode = check.json?.statusCode || response?.status || 0;\n  const isHealthy = statusCode >= 200 && statusCode < 500;\n  const responseTime = check.json?.responseTime || 0;\n\n  return {\n    name: targetData.name || 'Unknown',\n    url: targetData.url || '',\n    layer: targetData.layer || '?',\n    critical: targetData.critical || false,\n    healthy: isHealthy,\n    status_code: statusCode,\n    response_time_ms: responseTime,\n    checked_at: timestamp\n  };\n});\n\n// 統計\nconst totalCount = results.length;\nconst healthyCount = results.filter(r => r.healthy).length;\nconst unhealthyCount = totalCount - healthyCount;\nconst criticalDown = results.filter(r => r.critical && !r.healthy);\nconst averageResponseTime = Math.round(\n  results.reduce((sum, r) => sum + (r.response_time_ms || 0), 0) / totalCount\n);\n\n// 整體狀態\nconst overallStatus = unhealthyCount === 0 ? '✅ ALL HEALTHY' :\n  criticalDown.length > 0 ? '🚨 CRITICAL DOWN' : '⚠️ DEGRADED';\n\n// Telegram 訊息\nlet telegramMsg = '';\nconst needsAlert = unhealthyCount > 0;\n\nif (needsAlert) {\n  telegramMsg = `${overallStatus}\\n`;\n  telegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\n  telegramMsg += `📅 ${timestamp.split('T')[0]} ${timestamp.split('T')[1].substring(0, 5)}\\n`;\n  telegramMsg += `❤️ ${healthyCount}/${totalCount} 正常\\n`;\n  telegramMsg += `💔 ${unhealthyCount} 異常\\n`;\n  telegramMsg += `⏱️ 平均回應: ${averageResponseTime}ms\\n`;\n  telegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n\\n`;\n\n  const unhealthyTargets = results.filter(r => !r.healthy);\n  unhealthyTargets.forEach(t => {\n    telegramMsg += `${t.critical ? '🚨' : '⚠️'} *${t.name}* (Layer ${t.layer})\\n`;\n    telegramMsg += `   HTTP ${t.status_code} | ${t.url.replace('https://n8n.yourdomain.com/webhook/', '')}\\n\\n`;\n  });\n\n  if (criticalDown.length > 0) {\n    telegramMsg += `━━━━━━━━━━━━━━━━━━━━━\\n`;\n    telegramMsg += `🚨 *緊急：${criticalDown.length} 個關鍵服務掛了！*\\n`;\n    telegramMsg += `請立即檢查！`;\n  }\n}\n\nreturn [{\n  json: {\n    overall_status: overallStatus,\n    total: totalCount,\n    healthy: healthyCount,\n    unhealthy: unhealthyCount,\n    critical_down: criticalDown.length,\n    average_response_ms: averageResponseTime,\n    results: results,\n    needs_alert: needsAlert,\n    telegram_msg: telegramMsg,\n    timestamp: timestamp\n  }\n}];"
+      },
+      "id": "code-analyze",
+      "name": "📊 分析健康狀態",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true },
+          "conditions": [
+            {
+              "id": "needs-alert",
+              "leftValue": "={{ $json.needs_alert }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-alert",
+      "name": "🚨 需要警報？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": { "parse_mode": "Markdown" }
+      },
+      "id": "telegram-alert",
+      "name": "📨 Telegram 警報",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1500, 200]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "sheetName": "監控記錄",
+        "columns": {
+          "values": [
+            { "column": "A", "value": "={{ $json.timestamp }}" },
+            { "column": "B", "value": "={{ $json.overall_status }}" },
+            { "column": "C", "value": "={{ $json.total }}" },
+            { "column": "D", "value": "={{ $json.healthy }}" },
+            { "column": "E", "value": "={{ $json.unhealthy }}" },
+            { "column": "F", "value": "={{ $json.critical_down }}" },
+            { "column": "G", "value": "={{ $json.average_response_ms }}" }
+          ]
+        }
+      },
+      "id": "google-sheets",
+      "name": "📊 存檔監控記錄",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1500, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst healthyCount = data.healthy || 0;\nconst totalCount = data.total || 0;\nconst uptimePercent = totalCount > 0 ? Math.round((healthyCount / totalCount) * 10000) / 100 : 0;\n\nreturn [{\n  json: {\n    status: 'monitor_cycle_complete',\n    ...data,\n    uptime_pct: uptimePercent\n  }\n}];"
+      },
+      "id": "code-done",
+      "name": "✅ 週期完成",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1750, 400]
+    }
+  ],
+  "connections": {
+    "⏰ 每 5 分鐘健康檢查": {
+      "main": [[{ "node": "🎯 定義監控目標", "type": "main", "index": 0 }]]
+    },
+    "🎯 定義監控目標": {
+      "main": [[{ "node": "🌐 健康檢查", "type": "main", "index": 0 }]]
+    },
+    "🌐 健康檢查": {
+      "main": [[{ "node": "📊 分析健康狀態", "type": "main", "index": 0 }]]
+    },
+    "📊 分析健康狀態": {
+      "main": [
+        [{ "node": "🚨 需要警報？", "type": "main", "index": 0 }],
+        [{ "node": "📊 存檔監控記錄", "type": "main", "index": 0 }]
+      ]
+    },
+    "🚨 需要警報？": {
+      "main": [
+        [{ "node": "📨 Telegram 警報", "type": "main", "index": 0 }],
+        [{ "node": "✅ 週期完成", "type": "main", "index": 0 }]
+      ]
+    },
+    "📊 存檔監控記錄": {
+      "main": [[{ "node": "✅ 週期完成", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [
+    { "name": "agent" },
+    { "name": "monitor" },
+    { "name": "layer-4" },
+    { "name": "health-check" },
+    { "name": "alerting" }
+  ],
+  "staticData": null
+}

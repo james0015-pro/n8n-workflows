@@ -1,0 +1,185 @@
+{
+  "name": "🎯 12 - AGENT LEAD MACHINE 獲客開發",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hours": 12
+            }
+          ]
+        }
+      },
+      "id": "schedule",
+      "name": "⏰ 每12小時掃描",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT LEAD MACHINE =====\n// Nick Saraev Lead Gen 系統\n// Layer 3：自動掃描潛在客戶 + 評分\n\nconst ts = new Date().toISOString();\n\nconst agentPersonality = `你是 **獲客開發 Agent (Lead Machine)**，頂尖 B2B SaaS SDR。\n你專精在網路上尋找最有可能購買自動化產品的潛在客戶。\n\n## 目標客戶\n- 中小企業主 / 創辦人\n- 營運經理 / Operations Manager\n- Agency Owner / 自由工作者\n- 電商賣家\n\n## 尋找策略\nLinkedIn: \"looking for automation\", \"need workflow\", \"tired of manual\"\nReddit: r/SaaS, r/smallbusiness, r/automation\nTwitter/X: \"automation\", \"n8n\", \"make.com alternative\"\n\n## 評分系統 (0-100)\n- 需求信號(40分): 有明確表達痛點？\n- 預算能力(25分): 公司規模、職位\n- 急迫性(20分): 正在找方案？\n- 決策權(15分): 是決策者？\n\n等級: 🔥Hot(80-100) 🟡Warm(50-79) 🔵Cold(0-49)\n\n## 輸出\nJSON陣列，每個lead含: company, contact_name, title, source, source_url, pain_signal, score, grade, industry, recommended_approach`;\n\nconst userPrompt = `掃描以下關鍵字，找出正在尋找自動化解決方案的潛在客戶：\\n\"looking for automation\" \"need workflow\" \"tired of manual\" \"n8n alternative\" \"automation tool\"\\n\\n輸出20個最有價值的leads。`;\n\nreturn [{ json: { agent_name:'Lead Machine', agent_layer:3, agent_personality:agentPersonality, agent_task:userPrompt, model:'gpt-4o-mini', temperature:0.7, max_tokens:4000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝 Lead Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.7,\"max_tokens\":4000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 掃描 Leads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst c = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\n\nlet leads = [];\ntry { const m = c.match(/\\[[\\s\\S]*\\]/); if(m) leads = JSON.parse(m[0]); } catch(e) {}\n\nconst hot = leads.filter(l => (l.grade||l.score>=80)===('Hot'||l.score>=80));\nconst warm = leads.filter(l => l.grade==='Warm'||(l.score>=50&&l.score<80));\nconst msg = `🎯 *Lead Machine*\\n━━━━━━━━━━━\\n📅 ${ts.split('T')[0]}\\n👥 ${leads.length} leads\\n🔥 ${hot.length} Hot | 🟡 ${warm.length} Warm\\n🪙 ${tokens} tokens\\n━━━━━━━━━━━\\n${hot.slice(0,5).map((l,i) => `*${i+1}.* ${l.company||''} (${l.score||'?'}/100)\\n    💬 \"${(l.pain_signal||'').substring(0,50)}\"`).join('\\n')}\\n\\n📤 Hot leads → LinkedIn Agent`;\n\nreturn [{ json: { success:true, leads, hot_leads:hot, warm_leads:warm, total:leads.length, hot_count:hot.length, warm_count:warm.length, tokens_used:tokens, telegram_msg:msg, linkedin_payload:{leads:hot.slice(0,5)}, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析 Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n.yourdomain.com/webhook/linkedin-outreach",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{{ JSON.stringify($json.linkedin_payload) }}"
+      },
+      "id": "http-linkedin",
+      "name": "📤 推送 LinkedIn Agent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "⏰ 每12小時掃描": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝 Lead Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝 Lead Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 掃描 Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 掃描 Leads": {
+      "main": [
+        [
+          {
+            "node": "📊 解析 Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 解析 Leads": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 推送 LinkedIn Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "lead-gen"
+    },
+    {
+      "name": "layer-3"
+    },
+    {
+      "name": "nick-saraev"
+    }
+  ],
+  "staticData": null
+}

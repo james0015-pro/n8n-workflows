@@ -1,0 +1,177 @@
+{
+  "name": "💼 13 - AGENT PROPOSAL 提案寫手",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "webhook/proposal-agent",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook",
+      "name": "🔗 接收客戶資訊",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== AGENT PROPOSAL GENERATOR =====\n// Nick Saraev 提案系統\n// 客戶資訊 → 專業提案書 (7段結構 + 3 tier定價)\n\nconst body = $input.first().json.body || $input.first().json;\nconst client = {\n  company: body.company_name || body.company || '',\n  contact: body.contact_name || body.contact || '',\n  industry: body.industry || '',\n  pains: body.pain_points || body.pains || [],\n  budget: body.budget || 'Unknown',\n  product: body.product_name || 'AI Automation Solution',\n  description: body.product_description || ''\n};\nconst ts = new Date().toISOString();\n\nconst agentPersonality = `你是 **提案寫手 Agent**，頂尖 B2B SaaS 銷售提案專家。曾任 Salesforce/HubSpot 銷售團隊。\n\n## 提案結構 (7段)\n1. 📋 執行摘要\n2. 🔍 問題分析 (量化損失)\n3. 💡 解決方案\n4. 📊 實施計畫 (Phase 1-3)\n5. 💰 定價方案 (3 Tiers)\n   - Basic: $1,500 setup + $200/mo\n   - Standard: $3,000 setup + $500/mo (推薦!)\n   - Enterprise: $7,500 setup + $1,500/mo\n6. 📈 ROI 預估\n7. 🎯 下一步行動\n\n## 風格\n繁體中文, 專業有溫度, 中間方案要最划算`;\n\nconst userPrompt = `為以下客戶撰寫提案書：\\n公司: ${client.company} | 聯絡人: ${client.contact}\\n產業: ${client.industry} | 預算: ${client.budget}\\n痛點: ${JSON.stringify(client.pains)}\\n產品: ${client.product}\\n\\n輸出完整提案書 (7段)。`;\n\nreturn [{ json: { agent_name:'Proposal Agent', agent_layer:2, agent_personality:agentPersonality, agent_task:userPrompt, client_info:client, model:'gpt-4o', temperature:0.7, max_tokens:4000, timestamp:ts }}];"
+      },
+      "id": "code-assemble",
+      "name": "🧠 組裝提案 Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer {{ $env.OPENAI_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":\"{{ $json.agent_personality }}\"},{\"role\":\"user\",\"content\":\"{{ $json.agent_task }}\"}],\"temperature\":0.7,\"max_tokens\":4000}"
+      },
+      "id": "http-openai",
+      "name": "🤖 Agent 生成提案",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ai = $input.first().json;\nconst proposal = ai.choices?.[0]?.message?.content || '';\nconst tokens = ai.usage?.total_tokens || 0;\nconst ts = new Date().toISOString();\nconst msg = `💼 *提案書生成完成*\\n━━━━━━━━━━━\\n📋 ${$input.all()[1]?.json?.client_info?.company||'Client'}\\n📝 ${proposal.length} 字\\n🪙 ${tokens} tokens\\n━━━━━━━━━━━\\n${proposal.substring(0,200)}...`;\nreturn [{ json: { success:true, proposal, proposal_length:proposal.length, tokens_used:tokens, telegram_msg:msg, timestamp:ts }}];"
+      },
+      "id": "code-parse",
+      "name": "📊 解析提案",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.telegram_msg }}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram",
+      "name": "📨 Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {success:true,proposal:$json.proposal,length:$json.proposal_length} }}"
+      },
+      "id": "respond",
+      "name": "📤 回應 (含提案)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1250,
+        550
+      ]
+    }
+  ],
+  "connections": {
+    "🔗 接收客戶資訊": {
+      "main": [
+        [
+          {
+            "node": "🧠 組裝提案 Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧠 組裝提案 Agent": {
+      "main": [
+        [
+          {
+            "node": "🤖 Agent 生成提案",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🤖 Agent 生成提案": {
+      "main": [
+        [
+          {
+            "node": "📊 解析提案",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📊 解析提案": {
+      "main": [
+        [
+          {
+            "node": "📨 Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "📤 回應 (含提案)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "agent"
+    },
+    {
+      "name": "proposal"
+    },
+    {
+      "name": "layer-2"
+    },
+    {
+      "name": "nick-saraev"
+    }
+  ],
+  "staticData": null
+}
